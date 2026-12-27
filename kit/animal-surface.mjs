@@ -1,3 +1,6 @@
+import { breeds } from './pelage/index.mjs'
+import { cornea } from './animal-contour.mjs'
+
 // Eye: lateral ray at (forward,height), radius, forward component of gaze.
 // Nose: height, half-width, half-height, depth and colour. Mouth: centre of
 // the arc in the jaw, lip height and corner rise. Ear: probe point and size.
@@ -5,7 +8,7 @@ const heads = {
   'dog-pug': { eye: [1.78,2.38,.107,.9], nose: [2.204,.133,.079,.049,0x231e21], mouth: [1.715,2.056,-.014], ear: [.49,1.62,2.32,.08,.14], rim: 0x50342b, iris: 0x3c261b },
   'cow-spotted': { eye: [4.42,4.52,.139,.55], nose: [3.713,.423,.204,.145,0xb96e70], mouth: [4.91,3.54,.063], ear: [.81,3.95,4.77,.202,.09], rim: 0x3c322e, iris: 0x633f2c },
   sheep: { eye: [2.92,3.85,.108,.54], nose: [3.35,.174,.107,.079,0x242123], mouth: [3.08,3.22,.077], ear: [.49,2.19,4.22,.175,.064], rim: 0x443832, iris: 0x836043 },
-  llama: { eye: [2.19,5.345,.088,.44], nose: [4.99,.122,.079,.065,0x443938], mouth: [2.59,4.922,.045], ear: [.305,1.8,5.701,.046,.09], rim: 0x48382f, iris: 0x734127 },
+  llama: { eye: [2.19,5.345,.088,.44], nose: [4.99,.122,.079,.065,0x443938], mouth: [2.59,4.922,.045], ear: [.32,1.8,5.846,.056,.19], rim: 0x48382f, iris: 0x734127 },
   pig: { eye: [4.032,2.67,.121,.53], nose: [2.356,.391,.229,.117,0xca7e83], mouth: [4.38,2.115,.046], ear: [.811,4.36,3.164,.227,.113], rim: 0x965e5d, iris: 0x66371f },
   zebra: { eye: [4.023,6.06,.135,.47], nose: [5.212,.271,.194,.118,0x353236], mouth: [4.58,5.075,.157], ear: [.51,3.98,6.81,.062,.141], rim: 0x322c29, iris: 0x8c4a26 }
 }
@@ -199,6 +202,7 @@ export function animalFace(T, meshes, id) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vFaceRough;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFaceRough;')
+      .replace('#include <aomap_fragment>',cornea)
   }
   face.material.customProgramCacheKey = () => 'animal-eye-and-muzzle'
   face.name = `${id}-face`
@@ -331,6 +335,14 @@ function contour(T, points, id) {
   }
   for (const p of points) {
     const { x, y } = p, h = -p.z
+    if (id === 'llama') {
+      // Long, inward-curving ears taper to a tip above the crown.
+      const ear = ramp(Math.abs(x),.192,.264)*(1-ramp(y,1.91,2.025))*ramp(h,5.52,5.81)
+      const flare = Math.sin(ear*Math.PI)
+      p.z -= .246*ear
+      p.x += Math.sign(x)*(ear*(.131-.169*ear) + (Math.abs(x)-.302)*flare*.92)
+      p.y += ear*(.103*ear-.064) + (y-1.812)*flare*.44
+    }
     if (id === 'dog-pug') {
       // Fill the throat down to the chest and roll the square corners
       // of the jaw into the neck. Fade out above the shoulder joints.
@@ -423,7 +435,23 @@ function contour(T, points, id) {
 
 // Small meshes join an existing coat draw and get the same automatic
 // weights as the surrounding geometry. This keeps toe pads on the foot.
-function accents(T, id, dark, add) {
+function accents(T, id, dark, add, material) {
+  if (id === 'llama' && material === 'Brown') {
+    // A short, woolly brush hangs clear of the hocks.
+    const path = new T.CatmullRomCurve3([[0,-1.62,-3.39],[0,-1.97,-3.34],[.02,-2.14,-3.03],[.04,-2.12,-2.64]].map(p => new T.Vector3(...p)))
+    const brush = new T.TubeGeometry(path,14,.18,12)
+    const p = brush.attributes.position, v = new T.Vector3()
+    for (let j = 0; j <= 14; j++) {
+      const t = j/14, centre = path.getPointAt(t)
+      for (let k = j*13; k < j*13+13; k++) {
+        const width = (.74+.29*Math.sin(Math.PI*t))*(1-t**6)
+        v.fromBufferAttribute(p,k).lerp(centre,1-width)
+        p.setXYZ(k,v.x,v.y,v.z)
+      }
+    }
+    brush.computeVertexNormals()
+    add(brush,.9)
+  }
   if (id === 'dog-pug' && !dark) {
     for (const s of [-1,1]) for (const front of [true,false]) {
       for (let toe = -1; toe <= 1; toe++) {
@@ -548,6 +576,7 @@ export function refineCoat(T, meshes, stride, id) {
   })
   contour(T, points, id)
   const n = normals()
+  const tint = new T.Color(), shadeAt = breeds[id].default
   for (const mesh of meshes) {
     const local = new Map(), vertices = [], vectors = [], index = [], shades = []
     const dark = mesh.material.color.r < .1
@@ -560,8 +589,10 @@ export function refineCoat(T, meshes, stride, id) {
         if (id === 'dog-pug' && !dark) {
           const saddle = T.MathUtils.smoothstep(-z,1.12,2.26)*(1-T.MathUtils.smoothstep(y,.21,1.42))
           const bib = Math.exp(-4*(y-.88)**2 - 7*x*x - 3*(-z-1.18)**2)
-          shades.push(shade*(1-.18*saddle+.14*bib),shade*(.96-.29*saddle+.23*bib),shade*(.89-.32*saddle+.37*bib))
-        } else shades.push(shade,shade,shade)
+          tint.setRGB(shade*(1-.18*saddle+.14*bib),shade*(.96-.29*saddle+.23*bib),shade*(.89-.32*saddle+.37*bib))
+        } else tint.setRGB(shade,shade,shade)
+        shadeAt(x,y,-z,tint)
+        shades.push(tint.r,tint.g,tint.b)
       }
       index.push(local.get(j))
     }
@@ -571,7 +602,7 @@ export function refineCoat(T, meshes, stride, id) {
       vectors.push(...part.attributes.normal.array)
       for (let j = 0; j < part.attributes.position.count; j++) shades.push(shade,shade,shade)
       for (const j of part.index.array) index.push(j+offset)
-    })
+    },mesh.material.name)
     const g = mesh.geometry
     g.setAttribute('color', new T.Float32BufferAttribute(shades,3))
     mesh.material.vertexColors = true

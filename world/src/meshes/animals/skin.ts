@@ -225,6 +225,9 @@ const COAT_LIGHT = /* glsl */ `
       float nl = dot(N, l.direction), edge = max(0., .28 - abs(nl));
       float wrap = edge * edge / 1.12 - .025 * saturate(nl);
       if (abs(vHide.x - 4.) < .5) wrap -= .085 * nl;
+      // Flight feathers pass skylight through their thin vanes. Mask by
+      // open-wing bone so this never brightens the underside of a body.
+      wrap += vFlight * .32 * max(0.,-nl);
       r.directDiffuse += wrap * l.color * BRDF_Lambert(m.diffuseContribution);
       r.directSpecular += fresnelRim(N, V, l.direction, l.color, m.diffuseContribution, m.roughness, uRimStrength);
     }
@@ -242,15 +245,15 @@ export function skinOf(bones: THREE.Texture) {
   look.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env, uniforms, { uRimStrength: fx.uRimStrength })
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${SKIN}\nattribute vec3 ink; attribute vec2 lie; attribute vec4 hide; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; flat varying float vFade;`)
-      .replace('#include <beginnormal_vertex>', 'mat4 P = posed(); vec3 objectNormal = mat3(P) * normal; objectNormal /= max(length(objectNormal), 1e-5);')
+      .replace('#include <common>', `#include <common>\n${SKIN}\nattribute vec3 ink; attribute vec2 lie; attribute vec4 hide; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
+      .replace('#include <beginnormal_vertex>', `vFlight = float(bone.x >= ${B.armR}. && bone.x <= ${B.handL}.); mat4 P = posed(); vec3 objectNormal = mat3(P) * normal; objectNormal /= max(length(objectNormal), 1e-5);`)
       .replace('#include <begin_vertex>', `vec3 transformed = (P * vec4(position, 1.)).xyz; vInk = ink; vLie = lie; vHide = hide; vGround = transformed; vOut = objectNormal;
         // The cat sheet spans 20 mm. Flesh.eye's second axis points down.
         if (hide.x == ${CAT_EYE}.0) vLie = (abs(position.xy) - vec2(.026, .253)) * 100.;
         if (hide.x == 3.) vLie.y = -lie.y;
         vRest = position; vFade = texelFetch(uBones, ivec2(${WIDE - 1}, int(row + .5)), 0).x;`)
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${LAMP_GLSL}\nuniform sampler2D uNoise; uniform float uWetness; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; flat varying float vFade;`)
+      .replace('#include <common>', `#include <common>\n${LAMP_GLSL}\nuniform sampler2D uNoise; uniform float uWetness; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
       .replace('#include <color_fragment>', `${COAT}\ndiffuseColor.rgb = c;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${COAT_LIGHT}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(aRough, .04, 1.);')
@@ -265,6 +268,12 @@ export function skinOf(bones: THREE.Texture) {
           material.specularColor *= featherTint;
         }
         material.specularColorBlended = material.specularColor;`)
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_PMREM) && defined(RE_IndirectDiffuse)
+          // A thin wing also admits diffuse light from its opposite side.
+          // Preserve the feather pigment and follow the actual sky at night.
+          if (vFlight > .5) irradiance = mix(irradiance, getIBLIrradiance(-geometryNormal), .32);
+        #endif`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         // The soft pile catches skylight at grazing angles even in shade.
         // Reuse the irradiance already integrated by the standard shader.
@@ -277,9 +286,9 @@ export function skinOf(bones: THREE.Texture) {
         vec3 worldNormal = transformNormalByInverseViewMatrix(normal, viewMatrix);
         reflectedLight.directDiffuse += lampLight(vGround, worldNormal) * BRDF_Lambert(material.diffuseColor);`)
       // The ground right below throws back little light.
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.42, 1., smoothstep(-1., .35, vOut.y * (gl_FrontFacing ? 1. : -1.))); reflectedLight.indirectSpecular *= specularReturn;')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.42 + .55*vFlight, 1., smoothstep(-1., .35, vOut.y * (gl_FrontFacing ? 1. : -1.))); reflectedLight.indirectSpecular *= specularReturn;')
   }
-  look.customProgramCacheKey = () => 'animals-coat-v2'
+  look.customProgramCacheKey = () => 'animals-coat-v3'
   const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide })
   depth.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms)

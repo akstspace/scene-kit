@@ -14,6 +14,7 @@ export interface Act {
   /** 0..1 legs drawn up against the body, or folded under a lying animal */ tuck: number
   /** Size and how much of it shows, 0..1 */ size: number; fade: number
   /** Sitting on the hind legs, 0..1 */ sit: number
+  /** Hop phase in turns and amount of propulsion, if the feet travel in pairs. */ hop?: number; push?: number
 }
 export const newAct = (): Act => ({ x: 0, y: 0, z: 0, heading: 0, walk: 0, stride: 0, step: 0.2, neck: 0, head: 0, side: 0, roll: 0, pitch: 0, bank: 0, sink: 0, open: 0, flap: 0, hand: 0, tail: 0, wag: 0, tuck: 0, size: 1, fade: 1, sit: 0 })
 
@@ -22,7 +23,9 @@ const ORIGIN: [number, number, number] = [0, 0, 0]
 
 /** Bone turned about its own pivot, carried along by its parent. */
 function turn(rig: Rig, bone: number, parent: THREE.Matrix4, rx = 0, ry = 0, rz = 0, size = 1, mirror = false) {
-  const a = rig.at[bone] ?? ORIGIN, x = mirror ? -a[0] : a[0]
+  // Wing pivots are stored on the right, with each left bone immediately
+  // after its partner. Both halves must shrink into their own shoulder.
+  const a = rig.at[mirror ? bone - 1 : bone] ?? ORIGIN, x = mirror ? -a[0] : a[0]
   if (!rx && !ry && !rz && size === 1) { M[bone].copy(parent); return M[bone] }
   q.setFromEuler(e.set(rx, ry, rz, 'YXZ')); L.compose(p.set(x, a[1], a[2]), q, s3.copy(one).multiplyScalar(size))
   // T(pivot) R S T(-pivot)
@@ -102,7 +105,10 @@ function trunk(parent: THREE.Matrix4, at: [number, number, number], y: number, z
 function birdPose(rig: Rig, a: Act, wob: number) {
   const at = rig.at[B.body] ?? ORIGIN, w = a.walk, high = rig.legs[0]?.at[1][0] ?? 0
   const open = rig.span > 0.01 ? a.open : 0
-  const body = trunk(root, at, -a.sink - Math.cos(wob) ** 2 * w * rig.high * 0.025 - open * a.flap * rig.high * 0.035, 0, a.pitch, a.bank + Math.sin(wob) * w * 0.05, Math.sin(wob) * w * 0.04)
+  // Compress the legs at the start of the first power stroke. Delay foot
+  // retraction until the breast has risen past the shoulder pivot.
+  const load = 16 * open * open * (1-open) ** 2
+  const body = trunk(root, at, -a.sink - load * high * .31 - Math.cos(wob) ** 2 * w * rig.high * 0.025 - open * a.flap * rig.high * 0.035, 0, a.pitch, a.bank + Math.sin(wob) * w * 0.05, Math.sin(wob) * w * 0.04)
   M[B.body].copy(body)
   const chest = turn(rig, B.chest, body)
   // Three joints share the bending; the head keeps its own angle to the horizon.
@@ -120,12 +126,14 @@ function birdPose(rig: Rig, a: Act, wob: number) {
     const leg = rig.legs[0], b = B.legs + s * 3
     if (!leg) { M[b].copy(body); M[b + 1].copy(body); M[b + 2].copy(body); continue }
     const f = stride(a.stride + s * 0.5, 0.62, a.step, high * 0.42, 0.9), d = leg.at[3], h = leg.at[0]
-    const tuck = open * a.tuck, grounded = 1 - tuck
+    const tuck = open * open * a.tuck, grounded = 1 - tuck
     p.set(k * leg.x, h[0], h[1]).applyMatrix4(body).applyMatrix4(L2.copy(root).invert())
     // Keep the knee and ankle connected throughout takeoff and landing.
     reach(leg, b, root, p.y - h[0], p.z - h[1], (d[0] + f[1] * w) * grounded + (p.y - high * 0.48) * tuck,
       (d[1] + f[0] * w) * grounded + (p.z + high * 1.28) * tuck, f[2] * w * grounded - 2.85 * tuck)
   }
+  // Never publish the previous animal's rear legs in an unused bird slot.
+  for (let b = B.legs + 6; b < BONES; b++) M[b].copy(body)
 }
 
 /** Order in which feet are set down at a walk: right hind, right front, left hind, left front. */
@@ -152,7 +160,19 @@ function beastPose(rig: Rig, a: Act, wob: number) {
     p.set(0, leg.at[0][0], leg.at[0][1]).applyMatrix4(hind ? body : chest).applyMatrix4(inv)
     const hy = p.y - leg.at[0][0], hz = p.z - leg.at[0][1]
     D[0] = d[0] + f[1] * w; D[1] = d[1] + f[0] * w
+    // Let a long cannon bone rotate about the planted hoof. Holding it
+    // vertical through extension would pull the entire thigh out of the rump.
     let tilt = f[2] * w
+    if (leg.flex) tilt -= Math.atan2(leg.flex*f[0]*w,leg.at[2][0]-d[0])
+    if (a.push && a.hop !== undefined) {
+      // Paired hind feet push off together. The forepaws reach forward
+      // sooner for landing while the hind feet recover under the abdomen.
+      const phase = a.hop * Math.PI * 2, lift = Math.max(0, Math.sin(phase))
+      const swing = Math.cos(phase + (hind ? -.34 : .44))
+      D[0] += a.push * h * (hind ? .145 : .098) * lift * lift
+      D[1] += a.push * h * (hind ? .195 : .13) * swing
+      tilt -= a.push * (hind ? .44 : .24) * lift * swing
+    }
     if (sit) { if (hind) { D[1] += -sit * h * 0.42; tilt += -sit * 1.15 } else D[1] += sit * h * 0.2 }
     if (down) { D[1] += down * (hind ? -h * 0.36 : h < 1 ? -h * 0.36 : -h * 0.02 - (i ? 0 : h * 0.12)); tilt += down * (hind ? -1.25 : h < 1 ? 0.25 : 1.45); // cats and dogs stretch their forelegs, cattle fold them
       D[0] += down * h * (hind ? 0.02 : 0.05) }

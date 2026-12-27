@@ -48,6 +48,7 @@ it('uses the spare position channel at every distance and keeps the existing tex
   const added = uniforms(frag).filter(n => !builtIn.includes(n))
   expect(added.sort()).toEqual(['uPores', 'uIris', 'uBones', 'uHeadY', 'uHeadC', 'uClothY', 'uClothC', 'uHandPhoto'].sort())
   expect(frag.match(/textureGrad\(uIris,/g)).toHaveLength(1)
+  expect(frag).toContain('textureGrad(uHandPhoto, vec3(fract(p/.11),2.)')
   expect(frag.match(/textureGrad\(uPores,/g)).toHaveLength(3) // shared fabric, skin and throat fold reads
   expect(frag).toContain('dy * 12.5).gba')
 })

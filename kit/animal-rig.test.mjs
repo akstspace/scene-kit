@@ -62,7 +62,7 @@ for (const id of ['dog-pug', 'cow-spotted', 'sheep', 'llama', 'pig', 'zebra']) t
   }
   group.scale.setScalar(scale)
   const feet = Array(4).fill(null)
-  let nose
+  let nose, looseEnd, udder = 0
   scene.traverse(m => {
     if (!m.isMesh) return
     assert.ok(m.isSkinnedMesh)
@@ -93,9 +93,15 @@ for (const id of ['dog-pug', 'cow-spotted', 'sheep', 'llama', 'pig', 'zebra']) t
       assert.ok(Math.abs(weights.manhattanLength()-1) < 1e-5)
       if (id === 'zebra' && f < -3.24 && h > 1.65) {
         assert.equal(skinIndex.getX(j),0)
+        assert.equal(face.skeleton.bones[skinIndex.getY(j)].name,'tail')
+        assert.equal(weights.z + weights.w,0)
+      }
+      if (id === 'cow-spotted' && m.material.name === 'Pink' && f < 0) {
         assert.equal(weights.x,1)
+        udder++
       }
       const point = () => m.getVertexPosition(j, new T.Vector3()).applyMatrix4(m.matrixWorld)
+      if (weights.y > .95 && face.skeleton.bones[skinIndex.getY(j)].name === 'tail') looseEnd = point
       if (!feet[i] || h < feet[i].h) feet[i] = { h, point, planted: 0, peak: 0 }
       if (!nose || f > nose.f) nose = { f, point }
     }
@@ -108,12 +114,17 @@ for (const id of ['dog-pug', 'cow-spotted', 'sheep', 'llama', 'pig', 'zebra']) t
     group.updateMatrixWorld(true)
   }
   frame(0)
+  if (id === 'cow-spotted') assert.ok(udder > 100)
+  if (id !== 'sheep') assert.ok(looseEnd)
+  const onBody = () => looseEnd().applyMatrix4(face.skeleton.bones[0].matrixWorld.clone().invert())
+  const initialTail = looseEnd && onBody()
   const eye = Array.from({length:color.count},(_,i) => i).find(i => color.getX(i) > .99)
   const onHead = () => face.getVertexPosition(eye, new T.Vector3()).applyMatrix4(face.matrixWorld)
     .applyMatrix4(face.skeleton.bones[1].matrixWorld.clone().invert())
   const bind = onHead()
   const start = nose.point()
   for (let j = 0; j < 20; j++) frame(0)
+  if (looseEnd) assert.ok(initialTail.distanceTo(onBody()) > .0001)
   assert.ok(bind.distanceTo(onHead()) < 1e-5)
   assert.ok(start.z < 0 && start.distanceTo(nose.point()) > .001 * tall)
   for (const foot of feet) {

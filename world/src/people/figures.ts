@@ -6,7 +6,7 @@ import { image } from '../textures/load'
 import { LAMP_GLSL, env } from '../world/materials'
 import { HAND_WIDE, POSES, handSet, type HandSet } from './hands'
 import { Pics } from './pictures'
-import { CARDS, CARD_ROWS, BONES, bonesAt, CHIN_ROW, MOUTH_ROW, GUTTER, HEAD_ROWS, Kind, mouthMorph, PARTS, partOf, PICS, VERTS, shape, triangles, uvs, type Level } from './shape'
+import { CARDS, CARD_ROWS, BONES, bonesAt, CHIN_ROW, MOUTH_ROW, GUTTER, HEAD_ROWS, Kind, mouthMorph, PARTS, partOf, PICS, VERTS, shape, triangles, trouserColumn, uvs, type Level } from './shape'
 import type { Dyed } from './wardrobe'
 import { FABRIC, TEXTILE } from './fabric'
 import { FIBRE_LIGHT, LIPS, PORTRAIT_RELIEF, scalpFinish } from './portrait-finish'
@@ -41,7 +41,7 @@ const HEAD = () => /* glsl */ `
     return transpose(mat4(p, q, s, vec4(0., 0., 0., 1.))); }
   ivec2 shapeAt() { return ivec2(gl_VertexID % ${WIDE}, int(who.y) * ${HIGH} + gl_VertexID / ${WIDE}); }
   /** Which side of a hand: 1 its back, -1 its palm */
-  float handSide = 0.; vec2 skinChart, groom = vec2(0.);
+  float handSide = 0.; vec2 skinChart, groom = vec2(0.); float trousers = 0.;
   /** Place, direction and openness of this point, in the person's own space */
   void figure(out vec3 at, out vec3 to, out float open) {
     if (kind == ${Kind.Hand}.) {
@@ -60,7 +60,10 @@ const HEAD = () => /* glsl */ `
     // Both sides of the neckline sample pores in the same rest-space chart.
     skinChart = vec2(p.x + .45 * p.z, p.y);
     // Reuse the head finish bytes on the separate clothing islands.
-    if (kind == ${Kind.Cloth}. || kind == ${Kind.Shoe}.) groom = vec2(rest.w & 1u, (rest.w >> 1u) & 1u);
+    if (kind == ${Kind.Cloth}. || kind == ${Kind.Shoe}.) {
+      groom = vec2(rest.w & 1u, (rest.w >> 1u) & 1u);
+      trousers = float((rest.w >> 2u) & 1u);
+    }
     if (kind == ${Kind.Head}.) {
       groom = vec2(rest.w >> 8u, rest.w & 255u) / 255.;
       vec4 expr = texelFetch(uBones, ivec2(${FIRST + EXTRA.mouth}, int(who.x)), 0);
@@ -153,6 +156,16 @@ export class Figures {
     // The hand photo attribute is free on the head. Keep ears and hair off the lip chart.
     const head = partOf('head')
     for (let r = 0; r < head.rows; r++) for (let c = 0; c < head.cols; c++) F.set(mouthMorph(head.vs[r] * (HEAD_ROWS - 1), c), (head.at + r * head.cols + c) * 4)
+    // Carry the matching seat UV across the first few rings of each trouser
+    // leg. Both sides of the sewn join shade from exactly the same texel.
+    const torso = partOf('torso')
+    for (const [side,leg] of [partOf('legR'),partOf('legL')].entries()) {
+      for (let c=0;c<leg.cols;c++) {
+        const col = trouserColumn(side,c)
+        const u = col < 0 ? 320/1024 : UV[2*(torso.at+col)]
+        for (let r=0;r<=5;r++) F.set([u,(634-14*r)/640,1-r/5,1],(leg.at+r*leg.cols+c)*4)
+      }
+    }
     for (let k = 0; k < CARDS; k++) for (let r = 0; r < CARD_ROWS; r++) for (let c = 0; c < 2; c++) C.set([c, (r / (CARD_ROWS - 1)) * 0.998 + k], (hair.at + (k * CARD_ROWS + r) * 2 + c) * 2)
     for (let i = 0; i < H.count * 2; i++) {
       const j = i % H.count, b = BONES.indexOf(i < H.count ? 'gripR' : 'gripL')
@@ -203,7 +216,7 @@ export class Figures {
           if (kind == ${Kind.Head}. || kind == ${Kind.Cloth}.) vCard = skinChart;
           // Back-of-hand photo runs from wrist (y=.21) to fingertips (y~1), even in a fist.
           vThin = kind == ${Kind.Hand}. ? .55 * smoothstep(.5, .94, photo.y) : (kind == ${Kind.Head}. ? card.x : 0.);
-          vPhoto = photo; vKind = int(kind + .5); vRow = int(who.x);`)
+          vPhoto = kind == ${Kind.Cloth}. ? photo*trousers : photo; vKind = int(kind + .5); vRow = int(who.x);`)
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>\n${LAMP_GLSL}\n${FRAG}`)
         .replace('#include <color_fragment>', COLOR)
@@ -267,7 +280,7 @@ export class Figures {
   setBody(l: number, b: Dyed) {
     const s = shape(b), P = this.pos.image.data as Uint16Array, N = this.nor.image.data as Uint8Array, W = this.wgt.image.data as Uint8Array, from = l * WIDE * HIGH
     const groom = scalpFinish(b)
-    const garment = (b.zip ? 1 : 0) | (b.trainers ? 2 : 0)
+    const garment = (b.zip ? 1 : 0) | (b.trainers ? 2 : 0) | (b.skirt ? 0 : 4)
     for (let i = 0; i < VERTS; i++) {
       const o = (from + i) * 4
       for (let k = 0; k < 3; k++) { P[o + k] = Math.round(((s.position[i * 3 + k] - LOW[k]) / SPAN) * 65535); N[o + k] = Math.round((s.normal[i * 3 + k] * 0.5 + 0.5) * 255) }
@@ -315,6 +328,14 @@ const FRAG = /* glsl */ `
 ${PORTRAIT_RELIEF}
 ${TEXTILE}
   float bell(float d, float width) { float x = d / width; return exp(-x*x); }
+  // The hand array's third layer holds a calibrated 110 mm patch of skin.
+  // Keep the gradients unwrapped at tile boundaries, with no extra sampler.
+  vec3 skinTint(vec2 p, vec2 dx, vec2 dy) {
+    vec3 albedo = textureGrad(uHandPhoto, vec3(fract(p/.11),2.),dx/.11,dy/.11).rgb;
+    vec3 detail = albedo / vec3(.56556,.24810,.10781) - 1.;
+    float luminance = dot(detail,vec3(.39,.55,.06));
+    return clamp(mix(vec3(luminance),detail,vec3(.53,.43,.2)),-.62,.65);
+  }
   vec4 about(int k) { return texelFetch(uBones, ivec2(${FIRST} + k, vRow), 0); }
   vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
   /** Brightness is kept in full size, colour in half */
@@ -387,8 +408,12 @@ const COLOR = /* glsl */ `
           float tongue = smoothstep(.14, .78, depth - .48*x*x) * span * (1. - .48*purse);
           inside = mix(vec3(.022, .004, .006), vec3(.18, .036, .043), tongue);
           // Measure the incisors from the upper rim so they stay high as the jaw drops.
-          float spread = max(-shape, 0.);
-          float rim = y + gap, width = .265 + .145*spread - .11*purse - .17*x*x;
+          float spread = max(-shape, 0.), joy = max(expr.y,0.);
+          float rim = y + gap, width = .293 + .132*spread + .16*joy - .11*purse - .21*x*x;
+          // Each incisor has a gently convex cutting edge. Round the corners
+          // where the central teeth meet the shorter lateral pair.
+          float archX = abs(x), tooth = min(abs(archX-.165)/.165,abs(archX-.469)/.14);
+          width -= .061*min(tooth*tooth,1.) + .063*smoothstep(.31,.41,archX);
           float incisors = (1. - smoothstep(width-edge, width+edge, rim))
             * smoothstep(.08, .39, gap) * span * (1. - .73*purse);
           // Only resolve the spaces between the front teeth at close range.
@@ -396,8 +421,8 @@ const COLOR = /* glsl */ `
           float gaps = bell(x,.027) + bell(abs(x)-.334,.025) + bell(abs(x)-.61,.021);
           float close = 1.-smoothstep(.08,.31,edge);
           incisors *= 1. - .34 * close * gaps * smoothstep(.08,.25,rim);
-          float enamel = (.57 + .43*smoothstep(0., .18, rim)) * (1. - .17*close*gaps);
-          inside = mix(inside, vec3(.52, .45, .39) * enamel * (1. + .24*spread), incisors);
+          float enamel = (.69 + .31*smoothstep(0., .18, rim)) * (1. - close*(.23*gaps + .085*min(1.,tooth*tooth)));
+          inside = mix(inside, vec3(.72, .65, .56) * enamel * (1. + .12*spread), incisors);
           inside *= (.52 + .48*span) * (1. - .34*smoothstep(.72, 1., abs(depth)));
         }
       }
@@ -415,13 +440,13 @@ const COLOR = /* glsl */ `
         float w = q.x / lids.x, arch = max(0., 1. - w*w) * (1. - .12*w*w);
         // The nasal corner sits below the pupil; the upper apex is slightly
         // nasal and the lower apex is temporal. Keep closure continuous.
-        float slope = (lids.w + .00062)*w - .0021 + .00045*w*w;
+        float slope = (lids.w + .00055)*w - .00147 + .00029*w*w;
         float nearTarget = about(${EXTRA.fixation}).x;
         // The lid follows a downward saccade less than the pupil. Leave a
         // little more lower iris visible when reading at close range.
         float down = max(0., -f.w);
-        float bottom = slope + arch * (.0021 - lids.z - .00092*w + .00165*expr.w + .00136*f.y + .00112*max(0.,expr.y) + .00056*f.w - .00052*down);
-        float neutral = slope + arch * (.0021 + lids.y - optics.z*.001*w + .00082*variation);
+        float bottom = slope + arch * (.00163 - lids.z - .00102*w + .00165*expr.w + .00136*f.y + .00093*max(0.,expr.y) + .00056*f.w - .00052*down);
+        float neutral = slope + arch * (.00112 + lids.y - optics.z*.001*w + .00068*variation);
         float relax = .00032 + .00075 * smoothstep(.0037, .0054, lids.y);
         float top = mix(neutral + arch * (-relax - .0016*expr.w + .0014*f.w - .00055*nearTarget), bottom, f.y);
         float outer = 1. - smoothstep(.91, 1.04, abs(w));
@@ -453,11 +478,11 @@ const COLOR = /* glsl */ `
         pLidHeight += .00023 * margin;
         // A soft lash line with uneven tapered groups, rotating down as the eye shuts.
         float fringe = f.y < .5 ? -a : a;
-        float strand = (q.x - (.22 + .46*w)*fringe) * 950. + variation + .34*soft(vec2(q.x*570.,side));
+        float strand = (q.x - (.35 + .61*w)*fringe) * 1420. + variation + .83*soft(vec2(q.x*620.,side));
         float randomness = hash(floor(strand) + side*8.);
         float lengthMask = 1. - smoothstep(.00035, .001 + .0012*randomness, abs(fringe));
         float hairs = bell(fract(strand) - .5, .13 + aa*400.) * lengthMask * smoothstep(-aa, aa, fringe) * abs(1. - 2.*f.y);
-        float lash = (.72*bell(a + .00035, .00085 + aa*.59) + .42*hairs*(1. - smoothstep(.0002,.00065,aa))) * outer * smoothstep(-1.,-.42,w);
+        float lash = (.79*bell(a + .00021, .00067 + aa*.59) + .31*hairs*(1. - smoothstep(.0002,.00065,aa))) * outer * smoothstep(-1.,-.42,w);
         vec3 skin = lidSkin * vec3(.97,.91,.89) * (1. - .36*fold - .17*rim + .13*roll - .2*bell(a,.0017)*outer);
         skin *= 1. + min(.19,1.26*margin);
         skin = mix(skin, lidSkin * vec3(.06,.029,.022), min(.96,lash));
@@ -467,7 +492,7 @@ const COLOR = /* glsl */ `
         // fixation therefore pulls both pupils in the same chart direction.
         vec2 pEye = q - vec2(side * f.z * .0039 - .0032 * nearTarget, f.w * .0031 - .00155*down) - vec2(-.00039,.00028);
         float radius = length(pEye), irisRadius = optics.y*.001, r = radius / irisRadius;
-        float pupil = .355 + .065*optics.w + .04*down;
+        float pupil = .384 + .065*optics.w + .04*down;
         float radial = r < pupil ? .30/pupil : (.30 + .70*(r-pupil)/(1.-pupil)) / max(r,.001);
         vec2 orient = vec2(side, 1.) * (.5 / irisRadius);
         // Dilation compresses the texture radially in the stroma, while
@@ -491,6 +516,7 @@ const COLOR = /* glsl */ `
         // The translucent sclera picks up a little of the dark limbus.
         white *= .88 + .12*smoothstep(0.,.0022,radius-irisRadius);
         float duct = 1. - smoothstep(-.84,-.63,w + b*24.);
+        white *= 1.-.26*smoothstep(.26,1.,abs(w));
         white = mix(white, lidSkin * vec3(.81,.37,.38), duct);
         float limbus = .00026 + aa;
         vec3 eyeColor = mix(iris, white, smoothstep(irisRadius-limbus,irisRadius+limbus,radius));
@@ -518,11 +544,12 @@ const COLOR = /* glsl */ `
         // Broad sky reflection over the pupil, broken by the upper lashes.
         float window = bell(length(glint*vec2(.39,1.)),.00104 + .14*aa);
         float skyline = .94 + .06 * cos((glint.x+.32*glint.y)*7980.) * (1.-smoothstep(.00012,.00034,aa));
-        float catchWidth = length(vec2(.00067,.72*aa));
+        float catchWidth = length(vec2(.00054,.72*aa));
         // Conserve the area of the point reflection and the width of the tear line as they blur.
-        float catchScale = .00067 / catchWidth;
-        pCatch = pWet * smoothstep(0.,.0016,a) * (1.-.41*down) * (.72*catchScale*catchScale*bell(length(glint),catchWidth)
-          + .074*skyline*window + (.095+.1*duct)*bell(b-.00029,.0002+aa)*arch*(.0002/(.0002+aa)));
+        float catchScale = .00054 / catchWidth;
+        float strip = length((glint+vec2(.0013,-.00024))*vec2(.44,1.));
+        pCatch = pWet * smoothstep(0.,.0016,a) * (1.-.41*down) * (1.19*catchScale*catchScale*bell(length(glint),catchWidth)
+          + .18*catchScale*bell(strip,catchWidth*.72) + .112*skyline*window + (.29+.13*duct)*bell(b-.00029,.0002+aa)*arch*(.0002/(.0002+aa)));
         diffuseColor.rgb = mix(diffuseColor.rgb, eyeColor, pWet);
       }
       if (vAt.y < .845 || vAt.x > .13) {
@@ -552,6 +579,8 @@ const COLOR = /* glsl */ `
       float flush = (.65*patchiness + grain(dermis * 263.) + .3 + .28*max(expr.y,0.)) * exposedSkin;
       diffuseColor.rgb *= 1. + vec3(.063,-.043,-.063) * flush * pSkin;
       float film = exposedSkin * (.027 + .105*grain(dermis * 154.));
+      vec3 pigment = skinTint(dermis + .17*vAt*e.zw,cardDx+.17*poreDx,cardDy+.17*poreDy);
+      diffuseColor.rgb *= 1. + (.32+.19*exposedSkin)*pigment*pSkin*(1.-pOrbit);
       pRough = mix(.7, clamp(.61 - .105*tZone - .22*pPore + .10*patchiness - film, .45, .74) + .018*(1.-poreDetail), pSkin);
       pRough = mix(pRough, mix(.34, .255, poreDetail), pWet);
       pGloss = mix(mix(.4, .76, pSkin), .48, pWet);
@@ -562,9 +591,10 @@ const COLOR = /* glsl */ `
       pHair = hairy * (1. - pSkin) * max(.8 * knot, vHeightGroom.z * scalp * (1. - step(.845, vAt.y)));
       float swept = vHeightGroom.y * (1.-smoothstep(.08,.24,vAt.y));
       vec2 lockUV = mix(vAt.xy,vAt.yx,max(knot,swept));
-      lockUV.x += .006*soft(lockUV*vec2(27.,9.));
+      lockUV.x += .006*soft(lockUV*vec2(27.,9.)) + knot*.003*sin(24.*lockUV.y+42.*lockUV.x);
       float fibres = grain(lockUV*vec2(690.,37.)) + .37*grain(lockUV*vec2(190.,12.));
-      diffuseColor.rgb *= 1. + .43*pHair*fibres;
+      float locks = grain(lockUV*vec2(1800.,13.)) + .65*grain(lockUV*vec2(433.,4.));
+      diffuseColor.rgb *= 1. + pHair*(.43*fibres + knot*(.48*locks+.13));
       pRough = mix(pRough, .535 + .11 * patchiness, pHair);
       pGloss = mix(pGloss, .62, pHair);
       if (h.w < -.5) pNap = hairy * (1. - pSkin);
@@ -582,6 +612,13 @@ ${LIPS}
   } else if (vKind == ${Kind.Cloth} || vKind == ${Kind.Shoe}) {
     pLayer = aWho.z; vec4 c; diffuseColor.rgb = clothPic(vAt, c);
     if (vKind == ${Kind.Cloth}) {
+      if (vPhoto.z > 0.) {
+        vec4 seat;
+        vec3 panel = clothPic(vPhoto.xy,seat);
+        float joinWeight = smoothstep(0.,1.,vPhoto.z);
+        diffuseColor.rgb = mix(diffuseColor.rgb,panel,joinWeight);
+        c.z = mix(c.z,seat.z,joinWeight);
+      }
       // Smooth the half-resolution skin matte in atlas space without blurring the weave or dye.
       vec2 d = .68 / vec2(textureSize(uClothC, 0).xy);
       vec2 t = vec2(d.x, -d.y);
@@ -608,9 +645,16 @@ ${LIPS}
         float u = st.x, v = st.y, span = .091 + .095*(v-.5);
         // The photographed outsole ends in a strip of stretched pixels.
         // Carry the rubber around the toe without stretching the old edge.
-        float bumper = smoothstep(.805,.939,v) * (1.-.62*upper);
+        float bumper = smoothstep(.766,.905,v) * (1.-.68*upper*(1.-smoothstep(.835,.96,v)));
         vec3 rubber = textureLod(uClothY, vec3(888./1024.,451./640.,pLayer),2.).rrr;
         diffuseColor.rgb = mix(diffuseColor.rgb,lin(rubber)*vec3(.95,.94,.92),bumper);
+        // The original opening includes a narrow strip of bare ankle.
+        float lining = (1.-smoothstep(.33,.45,v))*smoothstep(.2,.25,edge);
+        diffuseColor.rgb = mix(diffuseColor.rgb,lin(rubber)*vec3(.69,.7,.71),lining*max(pSkin,smoothstep(.04,.119,diffuseColor.r-diffuseColor.b)));
+        float tread = (1.-smoothstep(.095,.135,edge)) * (1.-pSkin);
+        float grooves = band(v*29.+1.8*edge,.28);
+        float seam = bell(v-.789-.32*u*u,.006);
+        diffuseColor.rgb *= (1.-.29*tread-.14*tread*grooves-.19*upper*seam);
         pAmp *= 1.-bumper;
         float across = abs(u) - span, row = (v-.493)*27.;
         float blur = clamp(fwidth(u)+fwidth(v), .001, .08);
@@ -665,6 +709,13 @@ ${LIPS}
         diffuseColor.rgb = mix(diffuseColor.rgb,about(${EXTRA.hand}).rgb*(1.+.22*pPore),wrist);
         pAmp *= 1.-wrist;
       }
+      if (arm || leg) {
+        vec2 st = vec2(local.x*(leg ? .39 : .243),local.y*(leg ? .83 : .55));
+        vec3 colour = skinTint(st,dFdx(st),dFdy(st));
+        float strength = arm ? .61*(1.-.58*smoothstep(.84,.98,local.y)) : .57;
+        diffuseColor.rgb *= 1. + colour * bare * strength;
+        pRough -= .18*colour.r*bare;
+      }
       if (leg && vHeightGroom.z > .5) {
         // The leg atlas includes part of the old shoe. Cover that strip
         // with a ribbed ankle sock, ending inside the new shoe collar.
@@ -718,6 +769,10 @@ ${LIPS}
     // filtered luminance for shallow creases and a slightly drier palm.
     pPore = clamp(dot(shot, vec3(.3, .6, .1)) - 1., -.42, .42);
     vec2 focusUV = vPhoto.xy*.24;
+    vec3 pigmentation = skinTint(focusUV,dFdx(focusUV),dFdy(focusUV));
+    diffuseColor.rgb *= 1. + pigmentation*(.61-.25*palmar)*(1.-nail)*(.44+.56*distal);
+    float joint = bell(vPhoto.y - .54,.057) + .58*bell(vPhoto.y - .72,.046);
+    diffuseColor.rgb *= 1. + vec3(.03,-.082,-.094)*joint*(1.-nail);
     pPore = (pPore*distal+.65*skinGrain(focusUV,dFdx(focusUV),dFdy(focusUV)))*(1.-.86*nail);
     pRough = mix(.57 + .055*palmar + .11*grain(vPhoto.xy*12.) - .1*pPore,.315,nail); pGloss = .74+.21*nail;
   } else if (vKind == ${Kind.Phone}) { diffuseColor.rgb = vec3(.012); pRough = .18; pGloss = 1.; }
@@ -780,7 +835,7 @@ ${LIPS}
       float ridge = abs(vPhoto.x) - (22.5 - 2.*below);
       tone *= 1. + (.034*bell(ridge,2.7) - .042*bell(ridge+3.1,3.2)) * (1. - smoothstep(4.,6.,below));
     }
-    tone *= 1. + .2*pore + .16*folds + vec3(.054,.103,.124)*mottling;
+    tone *= 1. + .2*pore + .16*folds + vec3(.054,.103,.124)*mottling + .6*skinTint(vCard,cardDx,cardDy);
     diffuseColor.rgb = mix(diffuseColor.rgb, tone, neck);
     pSkin = mix(pSkin, 1., neck); pRough = mix(pRough, .63 - .13*pore + .08*mottling - .04*folds, neck);
     pGloss = mix(pGloss, .72, neck); pAmp *= 1. - neck; pPore = mix(pPore, .62*pore + .48*folds, neck);

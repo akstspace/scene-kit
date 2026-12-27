@@ -52,10 +52,10 @@ export class Set {
     const f = gt.fauna, live = f.live1.bind(f), act = f.act.bind(f)
     f.live1 = (b, ...r) => { if (!b.film) return live(b, ...r); const q = b.film; Object.assign(b, { x: q.x, z: q.z, heading: q.heading, to: q.heading, speed: q.v, do: q.does(), y: q.up, leaving: false, sky: false }); b.act.fade = 1; b.peck = q.eats ? 1 : 0; b.act.size = q.scale }
     f.act = (b, ...r) => {
-      const id = b.id, q = b.film
-      if (q && ['swan', 'duck', 'cormorant', 'pelican'].includes(id)) b.id = 'gull'
-      act(b, ...r); b.id = id
+      const q = b.film
+      act(b, ...r)
       if (!q) return
+      // Preserve procedural hop height when replacing the terrain datum.
       b.act.y += q.ground + q.up - b.y - b.g
       if (q.attention) aimAnimal(q, b.act)
     }
@@ -759,7 +759,9 @@ class Model extends Thing {
         const { bindAnimal } = await import('./animal-bind.mjs')
         const { refineHerd } = await import('./animal-contour.mjs')
         const { preserveWinding } = await import('./animal-winding.mjs')
+        const { accents } = await import('./pelage/index.mjs')
         this.afterPose = bindAnimal(THREE, scene, known.id)
+        this.accents = accents(THREE,scene,known.id,idleSeed)
         refineHerd(THREE, scene, known)
         preserveWinding(THREE, scene)
       }
@@ -811,16 +813,20 @@ class Model extends Thing {
       }
       speeds.sort((a, b) => a - b)
       const pace = k * (speeds[Math.floor(speeds.length * 0.65)] || (i === 1 ? 2 : 5))
-      return { clip, pace, action: this.mixer.clipAction(clip), weight: 0 }
+      return { clip, pace, action: this.mixer.clipAction(clip), weight: 0, drive: 0 }
     })
   }
   animalStep(dt, direction = 1) {
     const speed = this.v / Math.max(0.001, Math.abs(this.scale)), [idle, walk, gallop] = this.gaits
     const fast = speed > walk.pace * (this.now === gallop.clip ? 1.65 : 1.95)
     const target = speed < (this.now === idle.clip ? 0.04 : 0.015) ? idle : fast ? gallop : walk
-    const blend = this.now ? 1 - Math.exp(-14 * dt) : 1
+    // Two stages of easing give the limbs time to accept weight at a
+    // sudden start or halt. Integrate both exactly at the delivery rate.
+    const elapsed = 24 * dt, decay = this.now ? Math.exp(-elapsed) : 0
     for (const gait of this.gaits) {
-      gait.weight += (Number(gait === target) - gait.weight) * blend
+      const want = Number(gait === target)
+      gait.weight = want + (gait.weight - want + elapsed * (gait.drive - want)) * decay
+      gait.drive = want + (gait.drive - want) * decay
       const a = gait.action
       if (gait !== target && gait.weight < 0.0001) { gait.weight = 0; a.stop(); continue }
       if (!a.isRunning()) a.play()
@@ -829,7 +835,7 @@ class Model extends Thing {
     this.now = target.clip
   }
   /** Play another of the animations in the file */
-  play(name) { const c = this.clips?.find((q) => q.name === name); if (!c) throw new Error(`${this.id} moves in these ways: ${this.clips?.map((q) => q.name).join(', ') || 'none'}`); this.mixer.stopAllAction(); this.now = c; this.told = true; this.mixer.clipAction(c).setEffectiveWeight(1).setEffectiveTimeScale(1).play(); return this }
+  play(name) { const c = this.clips?.find((q) => q.name === name); if (!c) throw new Error(`${this.id} moves in these ways: ${this.clips?.map((q) => q.name).join(', ') || 'none'}`); this.accents?.clear(); this.mixer.stopAllAction(); this.now = c; this.told = true; this.mixer.clipAction(c).setEffectiveWeight(1).setEffectiveTimeScale(1).play(); return this }
   /** Walks when it moves and stands when it does not, if the file has such movements and the script does not say otherwise. */
   step(dt, filmTime) {
     const x = this.px, z = this.pz
@@ -846,9 +852,12 @@ class Model extends Thing {
     }
     if (!this.mixer) return
     if (!this.told && this.gaits) {
+      this.accents?.clear()
       const backwards = this.turn !== undefined && (this.x-x)*Math.sin(this.heading) - (this.z-z)*Math.cos(this.heading) < 0
       this.animalStep(dt, backwards ? -1 : 1)
-      this.mixer.update(dt); this.afterPose?.(); return
+      this.mixer.update(dt); this.afterPose?.()
+      this.accents?.apply(this.gaits,dt,filmTime)
+      return
     }
     if (!this.told) { const say = (...w) => w.map((q) => this.clips.find((c) => new RegExp(`(^|[|_ ])${q}$`, 'i').test(c.name))).find(Boolean), want = this.v > 2.6 ? say('gallop', 'run', 'walk') : this.v > 0.1 ? say('walk', 'run') : say('idle'); if (want && want !== this.now) { const a = this.mixer.clipAction(want).reset().play(); if (this.now) this.mixer.clipAction(this.now).crossFadeTo(a, 0.25); this.now = want } }
     this.mixer.update(dt)
@@ -890,6 +899,7 @@ class Animal extends Thing {
   make({ shape }) {
     const b = gt.fauna.all.find((q) => !q.film); if (!b) throw new Error('No more than 30 animals in one shot')
     this.beast = b; this.do = 'stand'; this.eats = false
+    gt.fauna.resetPose(b)
     Object.assign(b, { film: this, on: true, id: this.id, coat: shape, seed: gt.fauna.all.indexOf(b) * 3.7, speed: 0, scare: -1, age: 9, wait: 1e9, look: 0, lookFor: 0, far: false, sky: false, leaving: false, g: 0 })
   }
   does() { const n = DOES[this.do]; if (n === undefined) throw new Error(`An animal can ${Object.keys(DOES).join(', ')}, not ${this.do}`); return n === 0 && this.v > 0.05 ? 1 : n }

@@ -108,6 +108,13 @@ it('grounds both the heel and forefoot on each shoe', () => {
       expect(sole.filter((h, i) => h === 0 && i < p.rows * .4).length).toBeGreaterThanOrEqual(2)
       expect(sole.filter((h, i) => h === 0 && i > p.rows * .5).length).toBeGreaterThanOrEqual(2)
       expect(sole.at(-1)).toBeGreaterThan(.004)
+      // The collar rises smoothly from the back of the heel. A second dip
+      // here creates a conspicuous spike in side views.
+      const heel = rows.slice(1,6).map(i => position[3*(i+(p.cols-1)/2)+1])
+      for (let r=1;r<heel.length;r++) {
+        expect(heel[r]-heel[r-1]).toBeGreaterThan(-.001)
+        expect(heel[r]-heel[r-1]).toBeLessThan(.015)
+      }
       // Reproduce the planted toe and rising heel transforms from the walking rig.
       const [, y, z] = body.joints[side === 'R' ? 'ballR' : 'ballL']
       const rolled = rows.map((i, r) => sole[r] + weight[i * 4 + 1] * ((position[3 * i + 2] - z) * Math.sin(.45) + (sole[r] - y) * (Math.cos(.45) - 1)))

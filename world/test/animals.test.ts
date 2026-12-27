@@ -3,6 +3,38 @@ import { Fauna } from '../src/world/fauna'
 import { Roads } from '../src/world/roads'
 import { Cell } from '../src/world/shapes'
 import { Cls } from '../src/world/types'
+import { newAct } from '../src/meshes/animals/moves'
+
+it('clears flight, resting posture and stride when reusing an animal slot', () => {
+  const fauna = new Fauna(), b = fauna['all'][0]
+  try {
+    Object.assign(b.act,{sit:1,tuck:1,open:.65,flap:.8,stride:23.7})
+    b.energy = b.beat = b.peck = .83
+    fauna.resetPose(b)
+    expect(b.act).toEqual(newAct())
+    expect([b.energy,b.beat,b.peck]).toEqual([0,0,0])
+  } finally { fauna.dispose() }
+})
+
+it('keeps sparrow flight clear of a two-frame strobe at 24 fps', () => {
+  const fauna = new Fauna(), b = fauna['all'][0]
+  try {
+    b.id = 'sparrow'; b.seed = 0
+    for (const action of [4,5] as const) {
+      b.do = action
+      let minimum = 1, maximum = 0
+      for (let frame=0; frame<24*12; frame++) {
+        const before = b.beat
+        fauna['act'](b,1/24,frame/24,.15)
+        const advance = (1+b.beat-before)%1
+        minimum = Math.min(minimum,advance); maximum = Math.max(maximum,advance)
+      }
+      expect(minimum).toBeGreaterThan(.33)
+      expect(maximum).toBeLessThan(.46)
+      expect(maximum-minimum).toBeGreaterThan(.04)
+    }
+  } finally { fauna.dispose() }
+})
 
 const dt = 1 / 15
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2))

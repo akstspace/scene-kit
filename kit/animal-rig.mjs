@@ -1,4 +1,5 @@
 import { refineCoat, animalFace } from './animal-surface.mjs'
+import { secondary } from './pelage/index.mjs'
 
 // Measurements in the Cylinder meshes' bind space: X across, +Y towards
 // the nose, -Z up. Each GLB turns that frame +90 degrees about X.
@@ -14,6 +15,14 @@ const fits = {
 }
 
 export const hasAnimalRig = id => Object.hasOwn(fits, id)
+
+// Root along the spine and height, depth of the blend into the rump,
+// maximum lateral sweep, and rate. A curled tail moves as a single unit.
+const tails = {
+  'dog-pug': [-1.23,2.1,.19,.25,8.2], pig: [-3.71,3.06,.27,.25,5.3],
+  'cow-spotted': [-3.36,4.19,.25,.16,3.8], zebra: [-3.24,4.51,.3,.2,4.3],
+  llama: [-1.96,3.34,.16,.13,3.2]
+}
 
 // First blink, typical interval and duration in seconds. These are animation
 // timings; vary the spacing without consuming the shot's random stream.
@@ -53,6 +62,9 @@ export function animalRig(T, scene, id, metres, idleSeed = 0) {
     return { y, knee, hip, width, index, sole: Infinity, advance: 0, raised: 0,
       foot: bone(`foot${i}`, y), shin: bone(`shin${i}`, y, knee), thigh: bone(`thigh${i}`, y, knee) }
   })
+  const fit = tails[id], tailIndex = bones.length
+  const tail = fit && bone('tail',fit[0],fit[1])
+  if (tail) body.add(tail)
   const muzzle = id === 'dog-pug' ? bone('muzzle') : null
   if (muzzle) head.add(muzzle)
   let faceSkin
@@ -80,16 +92,21 @@ export function animalRig(T, scene, id, metres, idleSeed = 0) {
         weights.setX(j, 1)
         continue
       }
-      // The zebra switch hangs behind the hocks. Keep its long loose ends
-      // with the tail root even where the hind leg mask reaches backwards.
-      if (id === 'zebra' && y < -3.24 && h > 1.65) {
-        weights.setX(j, 1)
+      // Protect the switch from the hind-leg weights, including on seams
+      // between the coat and the darker tip.
+      if (fit && y < fit[0] && h > (id === 'dog-pug' ? 1.7 : 1.65)) {
+        const sway = smooth(fit[0],fit[0]-fit[2],y)*smooth(.58,.34,Math.abs(x))
+        indices.setXY(j,0,tailIndex)
+        weights.setXY(j,1-sway,sway)
         continue
       }
       const leg = legs[(y > 0 ? 2 : 0) + (x > 0 ? 1 : 0)]
       const { index, knee, hip, width } = leg
       leg.sole = Math.min(leg.sole, h)
-      const limb = smooth(hip, hip * .59, h) * smooth(width * 1.25, width * .78, Math.abs(y - leg.y)) * smooth(.08, .28, Math.abs(x))
+      // Narrow only the forward edge of the rear thigh above the hock.
+      // The udder sits between the two stifles and travels with the trunk.
+      const stifle = id === 'cow-spotted' && y < 0 ? 1-smooth(1.22,1.56,h)*smooth(-2.39,-2.07,y) : 1
+      const limb = stifle * smooth(hip, hip * .59, h) * smooth(width * 1.25, width * .78, Math.abs(y - leg.y)) * smooth(.08, .28, Math.abs(x))
       if (limb > 0) {
         const toe = id === 'sheep' ? smooth(.83,.19,h/knee) : smooth(.76, .38, h / knee)
         const thigh = smooth(.76, 1.24, h / knee)
@@ -114,6 +131,7 @@ export function animalRig(T, scene, id, metres, idleSeed = 0) {
   const floor = Math.min(...legs.map(l => l.sole))
   const [first, interval, duration] = blinks[id]
   const offset = interval * idleSeed
+  const animate = secondary(id)
   let phase = .31, elapsed = 0, walk = 0, travel = 0
   return {
     stride: stride * metres,
@@ -144,7 +162,14 @@ export function animalRig(T, scene, id, metres, idleSeed = 0) {
       const rise = lift * (.07 * Math.sin(2.6 * time) + .16 * walk * Math.cos(2 * beat))
       body.position.set(sway, 0, -rise)
       head.position.set(sway, neck[0], -neck[1] - rise)
-      head.rotation.set(.035 * Math.sin(time * 2.1) + .042 * walk * Math.sin(2 * beat), 0, .068 * Math.sin(time * 1.4))
+      const d = animate(time,walk,beat)
+      if (tail) {
+        const flick = (.5+.5*Math.sin(1.77*time+.46*Math.cos(time)))**7
+        const swish = fit[3]*(.43*walk*Math.sin(beat-.8)+(.19+.81*flick)*Math.sin(fit[4]*time))
+        // The switch hangs down, while a pug or pig carries a curl above the spine.
+        tail.rotation.set(-.068*flick+.036*walk*Math.sin(beat-.31),swish,.48*swish)
+      }
+      head.rotation.set(.035 * Math.sin(time * 2.1) + .042 * walk * Math.sin(2 * beat) + d.pitch, d.roll, .068 * Math.sin(time * 1.4) - d.yaw)
       for (const [i, leg] of legs.entries()) {
         const { y, knee, hip, sole, foot, shin, thigh } = leg
         // Keep a planted foot fixed even while body sway blends in or out.

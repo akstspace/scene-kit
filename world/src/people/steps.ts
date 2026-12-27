@@ -28,13 +28,14 @@ export class Steps {
   /** Steps faster, and so shorter, than others at the same speed */
   quick = 1
   private busy = false
+  private launch = 0
 
   /** half: half the distance between the feet, ahead: from the body's middle to the ball of the foot, size: height over 1.75 m */
   constructor(public half = 0.085, public ahead = 0.1, public size = 1) {}
 
   /** Stand here, feet together. */
   reset(x: number, z: number, heading: number, phase = 0) {
-    this.phase = phase; this.going = 0; this.busy = false; this.drawn = -1
+    this.phase = phase; this.going = this.launch = 0; this.busy = false; this.drawn = -1
     for (let i = 0; i < 2; i++) {
       const f = this.feet[i], s = i ? -1 : 1
       f.x = x + Math.cos(heading) * s * this.half + Math.sin(heading) * this.ahead
@@ -49,6 +50,19 @@ export class Steps {
     let off = 0
     for (let i = 0; i < 2; i++) { const f = this.feet[i], s = i ? -1 : 1; off = Math.max(off, Math.hypot(x + cs * s * this.half + sn * this.ahead - f.x, z + sn * s * this.half - cs * this.ahead - f.z) + 0.14 * Math.abs(wrap(heading - f.yaw))) }
     const moving = v > 0.12
+    // At rest neither foot starts a half-stride ahead. Start near mid-stance
+    // and use the remaining swing for the first, shorter step. Retain the
+    // chosen leading side and never rephase a turn or an interrupted swing.
+    if (moving && !this.busy && off < .14 * this.size && q < 2.4) {
+      // Even at low initial speed an easing curve can reach full walking
+      // pace before the first landing. Reserve the shorter step for it too.
+      const start = (.2 + .02 * ease(clamp((q-.55)/.6,0,1))) * (1-k)
+      const side = this.phase >= .5 ? .5 : 0
+      if (this.phase-side < start) {
+        this.phase = side + start
+        this.launch = start
+      }
+    }
     if (moving || off > (this.busy ? 0.045 : 0.11)) this.busy = true
     else if (!this.feet[0].air && !this.feet[1].air) this.busy = false
     this.going += ((moving ? 1 : 0) - this.going) * Math.min(1, dt * 5)
@@ -56,6 +70,7 @@ export class Steps {
     // Shorter legs step faster at the same speed.
     const rate = this.busy ? (Math.max(stepRate(q) * 1.05 * this.quick, 1.75) / 2 / Math.sqrt(this.size)) * (1 + stretch * 5) : 0
     this.phase = (this.phase + rate * dt) % 1
+    if (this.phase % .5 < rate * dt) this.launch = 0
     const stance = clamp(Math.min(0.57 - 0.19 * k, (0.74 * rate * this.size) / Math.max(v, 0.01)), 0.3, 0.57), lead = rate ? (v * stance) / rate / 2 : 0
     // Shoved aside: the foot that is left too far behind goes first.
     for (let i = 0; i < 2; i++) {
@@ -73,7 +88,9 @@ export class Steps {
         f.up = f.pitch < 0 ? -f.pitch * 0.17 * this.size : 0
       } else {
         if (!f.air) { f.air = true; f.fromX = f.x; f.fromZ = f.z; f.fromY = f.y; f.fromYaw = f.yaw }
-        const u = (p - stance) / (1 - stance), left = ((1 - u) * (1 - stance)) / Math.max(rate, 0.1), w = this.half * (1 - 0.45 * k) * (moving ? 0.8 : 1)
+        const from = this.launch ? Math.max(stance, .5 + this.launch) : stance
+        const u = clamp((p - from) / (1 - from), 0, 1)
+        const left = (1-p) / Math.max(rate, .1), w = this.half * (1 - .45 * k) * (moving ? .8 : 1)
         const reach = this.ahead * (1 - 0.28 * Math.min(1, q)) + lead * (1 - 0.1 * k)
         const tx = x + vx * left + cs * s * w + sn * reach, tz = z + vz * left + sn * s * w - cs * reach
         // Climbing off the toe, the knee leads the trailing heel. Smoothstep
@@ -94,7 +111,8 @@ export class Steps {
         const to = limited ? land.at(f.x, f.z) : land.at(tx, tz), rise = to - f.fromY; f.y = f.fromY + rise * (rise > 0 ? ease(clamp(u / 0.5, 0, 1)) : ease(clamp((u - 0.45) / 0.55, 0, 1)))
         const m = Math.min(1, q)
         f.load = Math.max(1 - ease(clamp(u / 0.4, 0, 1)), ease(clamp((u - 0.4) / 0.6, 0, 1)))
-        f.pitch = TOE_OFF * m * (1 - ease(clamp(u / (0.59 - .19 * k), 0, 1))) + k * 0.7 * Math.sin(Math.PI * clamp(u / 0.75, 0, 1)) - 0.27 * m * (1 - 0.7 * k) * ease(clamp((u - 0.53) / 0.47, 0, 1))
+        const roll = this.launch ? ease(clamp(5*u,0,1)) : 1
+        f.pitch = TOE_OFF * m * roll * (1 - ease(clamp(u / (0.59 - .19 * k), 0, 1))) + k * 0.7 * Math.sin(Math.PI * clamp(u / 0.75, 0, 1)) - 0.27 * m * (1 - 0.7 * k) * ease(clamp((u - 0.53) / 0.47, 0, 1))
         f.up = this.size * ((0.035 + 0.04 * m + k * 0.13) * Math.sin(Math.PI * u ** 0.7) ** 1.4 + Math.max(0, -f.pitch) * 0.17)
       }
     }

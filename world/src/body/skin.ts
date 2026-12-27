@@ -1,12 +1,14 @@
 // Bare skin, the pictures of everything the body wears, and the looks that can be picked. Fabric and gear are in fabric.ts.
 import * as THREE from 'three'
 import meta from '../textures/body.json'
+import dermisUrl from '../textures/portrait/dermis.webp?inline'
 import { Stack, image, type Meta, type SurfaceMeta } from '../textures/load'
 
 const M = meta as unknown as Meta
 const urls = import.meta.glob('../textures/body/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
 const url = (n: string) => urls[`../textures/body/${n}.webp`]
 export const bodyImage = (n: 'lycra' | 'grip' | 'hand-back' | 'hand-palm' | 'skin') => image(url(n))
+export const dermisImage = () => image(dermisUrl)
 /** Repeating fabrics by layer; `folds` is the shape of worn cloth rather than a weave. */
 export const FABRICS = ['jersey', 'lycra', 'sock', 'grip', 'tyre', 'folds'] as const
 export type Fabric = (typeof FABRICS)[number]
@@ -60,7 +62,7 @@ export const SHOE_PICS = ['run-top', 'run-out', 'run-in', 'run-rear', 'ride-top'
  * first-person rig, with its own surface detail and wardrobe shaders. */
 export async function loadHandPhotos(gl: THREE.WebGLRenderer) {
   if (pics.uHand.value) return
-  const hands = await Promise.all(['hand-back', 'hand-palm'].map(n => image(url(n))))
+  const hands = await Promise.all([bodyImage('hand-back'), bodyImage('hand-palm'), dermisImage()])
   const stack = new Stack(1254, hands.length, { repeat: false })
   stack.fill(gl, hands.map((img, layer) => ({ layer, img })))
   pics.uHand.value = stack.color.texture
@@ -71,7 +73,7 @@ export async function loadBody(gl: THREE.WebGLRenderer) {
   if (pics.uSkin.value) return
   pics.uVein.value = veins()
   const get = (n: readonly string[]) => Promise.all(n.map((k) => image(url(k))))
-  const [skin, hands, fabrics, shoes] = await Promise.all([get(['skin']), get(['hand-back', 'hand-palm']), get(FABRICS), get(SHOE_PICS)])
+  const [skin, hands, fabrics, shoes] = await Promise.all([get(['skin']), Promise.all([bodyImage('hand-back'), bodyImage('hand-palm'), dermisImage()]), get(FABRICS), get(SHOE_PICS)])
   const fill = (size: number, imgs: HTMLImageElement[], bump: (i: number) => number, repeat: boolean) => { const s = new Stack(size, imgs.length, { bumps: true, repeat }); s.fill(gl, imgs.map((img, layer) => ({ layer, img, bump: bump(layer) }))); return [s.color.texture, s.bumps!.texture] }
   ;[pics.uSkin.value, pics.uSkinN.value] = fill(1024, skin, () => 1.1, true)
   ;[pics.uHand.value, pics.uHandN.value] = fill(1254, hands, () => 1.5, false)
@@ -196,6 +198,10 @@ export const skinMaterial = extend(new THREE.MeshStandardMaterial({ roughness: 0
     float arm = step(1.5, vPhoto.z), vein = 0.; vec2 vp = vec2(vPhoto.x, 1. - vPhoto.y);
     if (arm > .5) { vein = texture(uVein, vp).r * vPhoto.w; tone *= mix(vec3(1.), vec3(.86, .95, 1.03), vein * .55); }
     tone *= mix(vec3(1.), vec3(1.1, .84, .8), max(vLook.z, 0.));
+    // Fine vessels and pigment are fixed to the rest mesh even under grip compression.
+    vec2 patchAt = (vB.zx + vec2(.37,-.43)*vB.y) / .11;
+    vec3 detail = textureGrad(uHand, vec3(fract(patchAt),2.),dFdx(patchAt),dFdy(patchAt)).rgb;
+    tone *= 1. + (.55-.22*palmar)*(1.-vLook.y)*clamp(detail/vec3(.56556,.24810,.10781)-1.,vec3(-.6),vec3(.61));
     diffuseColor.rgb = tone * mix(vec3(.69, .49, .43), vec3(1.), vLook.w);`,
   rough: /* glsl */ `mix(.56, .47, abs(vLook.z));
     {

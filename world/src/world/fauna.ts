@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Herd, animal, type AnimalId } from '../meshes/animals'
 import { newAct, pose, type Act } from '../meshes/animals/moves'
+import { motion } from '../meshes/animals/motion'
 import { land } from './land'
 import type { Roads } from './roads'
 import { Cell } from './shapes'
@@ -44,7 +45,9 @@ const gardenSparrows = g('sparrow', 'grass', [2, 5], 1.5, 0, 1)
 /** How a kind moves. Speeds in m/s; `shy` is how close one may come. */
 interface Ways { walk: number; run: number; shy: number; flies: boolean; /** Chances of standing, sitting, lying and going somewhere */ mood: [number, number, number, number]; hop?: boolean; pecks?: boolean }
 const bird = (walk: number, shy: number, hop = false, flies = true): Ways => ({ walk, run: walk * 3, shy, flies, mood: [0.35, 0, 0, 0.65], hop, pecks: true })
+const swimmer = (speed: number): Ways => ({ ...bird(speed,1.8,false,false), pecks:false })
 const WAYS: Partial<Record<AnimalId, Ways>> = {
+  swan: swimmer(.62), duck: swimmer(.39), cormorant: swimmer(.52), pelican: swimmer(.48),
   pigeon: bird(0.32, 1.9), sparrow: bird(0.5, 2.6, true), crow: bird(0.42, 3.2), parakeet: bird(0.2, 3.4), gull: { ...bird(0.35, 2.3), mood: [0.75, 0, 0, 0.25], pecks: false }, chicken: bird(0.3, 1.1, false, false),
   heron: { walk: 0.15, run: 0.6, shy: 0.7, flies: false, mood: [0.96, 0, 0, 0.04] },
   cat: { walk: 0.55, run: 2.2, shy: 0.9, flies: false, mood: [0.15, 0.4, 0.15, 0.3] }, dog: { walk: 0.95, run: 2, shy: 0.5, flies: false, mood: [0.25, 0.12, 0.35, 0.28] },
@@ -53,6 +56,7 @@ const WAYS: Partial<Record<AnimalId, Ways>> = {
 const enum Do { Stand, Walk, Sit, Lie, Up, Fly, Down }
 
 interface Beast {
+  energy?: number
   on: boolean; id: AnimalId; coat: number; do: Do; x: number; /** height above the ground */ y: number; z: number; /** height of the ground there, smoothed */ g: number; heading: number; to: number; speed: number; want: number
   /** Until something else comes to mind, seconds */ wait: number; /** Place it is going to */ tx: number; tz: number
   /** Delayed flock alarms retain the actual source of danger. */ scare: number; alarmX: number; alarmZ: number; age: number; leaving: boolean
@@ -78,6 +82,7 @@ const STREET_LIMIT: Partial<Record<Cls, number>> = { [Cls.Motorway]: 0, [Cls.Tru
 export class Fauna {
   readonly group = new THREE.Group()
   private herd = new Herd(SLOTS)
+  private posed = newAct()
   private all: Beast[] = Array.from({ length: SLOTS }, () => ({ on: false, id: 'pigeon', coat: 0, do: Do.Stand, x: 0, y: 0, z: 0, g: 0, heading: 0, to: 0, speed: 0, want: 0, wait: 0, tx: 0, tz: 0, scare: -1, alarmX: 0, alarmZ: 0, age: 0, leaving: false, peck: 0, look: 0, lookFor: 0, seed: rnd() * 99, act: newAct(), flock: 0, high: 0, far: false, beat: 0, sky: false }))
   private live = REST
   private place = ''
@@ -98,6 +103,11 @@ export class Fauna {
   /** Country code, two letters */
   setPlace(code: string, like = '') { code = code.toLowerCase(); if (code === this.place) return; this.place = code; this.live = LIVE[code] ?? LIVE[like] ?? REST; this.clear() }
   clear() { for (const b of this.all) b.on = false; this.settled = 0; this.next = 0 }
+  /** Scripted animals can reuse a slot after a different animal has left the set. */
+  resetPose(b: Beast) {
+    b.act = newAct()
+    b.energy = b.beat = b.peck = 0
+  }
   /** The larger ones that stand or lie about, for traffic to stop for */
   *inTheWay() { for (const b of this.all) if (b.on && !b.leaving && (b.id === 'cow' || b.id === 'dog' || b.id === 'goat')) yield b }
 
@@ -117,8 +127,14 @@ export class Fauna {
       // Only count an accepted move. Placement jumps and blocked advances do
       // not move the feet; instances of different scale take different steps.
       const distance = Math.hypot(b.x - lastX, b.z - lastZ)
-      this.act(b, dt, time, distance <= Math.abs(b.speed) * dt * 1.65 + .03 ? distance : 0)
-      pose(this.herd.bones, i, rig, b.act)
+      const backwards = (b.x-lastX)*Math.sin(b.heading) - (b.z-lastZ)*Math.cos(b.heading) < 0
+      this.act(b, dt, time, distance <= Math.abs(b.speed) * dt * 1.65 + .03 ? (backwards ? -distance : distance) : 0)
+      // Secondary motion is a view of the current pose. Never feed last
+      // frame's offset back into the locomotion controller or watch target.
+      const a = Object.assign(this.posed,b.act)
+      a.hop = a.push = 0
+      motion[b.id](a,time+b.seed,b.energy ?? 0,b.beat,rig.high,b.peck>0)
+      pose(this.herd.bones, i, rig, a)
       this.herd.add(b.id, b.coat, i, b.far)
     })
     this.herd.end()
@@ -176,7 +192,7 @@ export class Fauna {
         const b = free[k++], c = i ? p.coats[Math.floor(rnd() * p.coats.length)] : coat, known = this.herd.has(p.id, c) ? c : coat, sky = p.haunt === 'sky'
         Object.assign(b, { on: true, id: p.id, coat: known, do: sky ? Do.Fly : Do.Stand, x: bx, y: sky ? 14 + rnd() * 12 : 0, z: bz, g: land.at(bx, bz), heading: rnd() * TAU, speed: sky ? 7 : 0, want: 0, wait: rnd() * 5, tx: cx, tz: cz, scare: -1, age: 0, leaving: false, peck: 0, look: 0, lookFor: 0, seed: rnd() * 99, flock, high: 0, sky, beat: rnd() })
         b.to = b.heading
-        const act = newAct(); act.size = 0.93 + rnd() * 0.14; act.fade = 0; act.open = sky ? 1 : 0; act.tuck = sky ? 1 : 0; b.act = act
+        const act = newAct(); act.size = 0.93 + rnd() * 0.14; act.fade = 0; act.open = sky ? 1 : 0; act.tuck = sky ? 1 : 0; b.act = act; b.energy = 0
         if (!sky) this.muse(b)
         if (b.do === Do.Walk) b.do = Do.Stand
       }
@@ -384,19 +400,37 @@ export class Fauna {
     const a = b.act, w = WAYS[b.id]!, rig = animal(b.id, b.coat).rig, tall = rig.high, t = time + b.seed, small = rig.kind === 'bird'
     b.g = go(b.g, land.at(b.x, b.z), b.do === Do.Fly ? 1.5 : 9, dt)
     a.x = b.x; a.z = b.z; a.heading = b.heading; a.y = b.y + b.g
-    const moving = clamp(b.speed / (w.walk * 0.5), 0, 1), air = b.do >= Do.Up
-    a.step = tall * (small ? 0.95 : 1.12) * (1 + 0.45 * clamp((b.speed - w.walk) / w.walk, 0, 1.2))
-    a.stride += distance / Math.max(.001, a.size * a.step); b.beat = w.hop ? (b.beat + dt * 3.1) % 1 : b.beat
+    const pace = b.speed / Math.max(.001, a.size * w.walk)
+    const moving = clamp(pace * 2, 0, 1), air = b.do >= Do.Up
+    b.energy = go(b.energy ?? 0,moving,13,dt)
+    // Cattle have limited reach under a heavy trunk. Increase cadence before
+    // forcing the hocks beyond the hips, even for a fast tracking shot.
+    const bovine = b.id === 'cow', hen = b.id === 'chicken'
+    a.step = tall * (hen ? .83 : small ? .95 : bovine ? .81 : 1.12) * (1 + (bovine ? .16 : hen ? .25 : .45) * clamp(pace - 1, 0, 1.2))
+    a.stride += distance / Math.max(.001, a.size * a.step)
+    if (w.hop && !air) b.beat = (b.beat + dt * 3.1) % 1
     a.walk = go(a.walk, air ? 0 : w.hop ? 0 : moving, 10, dt)
-    if (w.hop && !air) { a.y += Math.max(0, Math.sin(b.beat * TAU)) * tall * 0.38 * moving; a.pitch = Math.sin(b.beat * TAU + 0.6) * 0.16 * moving } else if (!air) a.pitch = go(a.pitch, 0, 8, dt)
-    a.open = go(a.open, air ? 1 : 0, air ? 16 : 11, dt); if (a.open < 0.01) a.open = 0
-    a.tuck = air ? 1 : go(a.tuck > 0.9 && small ? 0 : a.tuck, b.do === Do.Lie ? 1 : 0, 1.6, dt); a.sit = go(a.sit, b.do === Do.Sit ? 1 : 0, 2.2, dt)
+    if (w.hop && !air) {
+      const drive = b.energy * (1-a.sit) * (1-a.tuck)
+      a.y += Math.max(0, Math.sin(b.beat * TAU)) * tall * a.size * .38 * drive
+      a.pitch = Math.sin(b.beat * TAU + .6) * .16 * drive
+    } else if (!air) a.pitch = go(a.pitch, 0, 8, dt)
+    a.open = go(a.open, air ? 1 : 0, air ? 11 : 10, dt); if (a.open < 0.01) a.open = 0
+    a.tuck = air ? 1 : go(a.tuck, b.do === Do.Lie ? 1 : 0, small ? 12 : 1.6, dt); a.sit = go(a.sit, b.do === Do.Sit ? 1 : 0, 2.2, dt)
     if (air) {
       // Hard beats to get up, shallow ones on the way, wings held up to land
-      const f = (b.id === 'gull' ? 3 : b.id === 'crow' ? 4.2 : b.id === 'sparrow' ? 13 : 7) * (b.do === Do.Up ? 1.15 : 0.85), glide = b.do === Do.Fly && b.id !== 'sparrow' ? 0.5 + 0.5 * Math.sin(t * 1.7) : 0
-      b.beat = (b.beat + dt * f) % 1
+      // Sparrows previously approached 12 beats per second in level flight,
+      // alternating between two nearly stationary poses on a 24 fps camera.
+      const f = b.id === 'sparrow' ? (b.do === Do.Up ? 10 : 9.15)
+        : (b.id === 'gull' ? 3 : b.id === 'crow' ? 4.2 : 7) * (b.do === Do.Up ? 1.15 : .85)
+      const glide = b.do === Do.Fly && b.id !== 'sparrow' ? .5 + .5 * Math.sin(t * 1.7) : 0
+      // Vary effort over several beats without resetting the phase on a
+      // glide. A rigid six beats per second aliases to four poses at 24 fps.
+      const effort = 1 + .058*Math.sin(t*3.1) + .032*Math.sin(t*5.7+.3)
+      b.beat = (b.beat + dt * f * effort) % 1
       const s = b.beat * TAU, amp = (b.do === Do.Up ? 0.95 : b.do === Do.Down ? 0.6 : 0.6) * (1 - (b.id === 'gull' ? 0.95 : 0.6) * ease(glide))
-      a.flap = Math.sin(s) * amp + (b.do === Do.Down ? 0.35 : 0.1); a.hand = -Math.cos(s) * amp * 0.55 + (glide > 0.5 ? -0.08 : 0)
+      const stroke = amp * (1 + .08*Math.sin(2.4*t))
+      a.flap = Math.sin(s) * stroke + (b.do === Do.Down ? 0.35 : 0.1); a.hand = -Math.cos(s) * stroke * 0.55 - .08*ease(glide)
       a.pitch = go(a.pitch, b.do === Do.Up ? 0.42 : b.do === Do.Down ? 0.7 : 0.02, 6, dt); a.bank = go(a.bank, -clamp(wrap(b.to - b.heading), -1, 1) * 0.6, 4, dt); a.tail = go(a.tail, b.do === Do.Down ? -0.4 : 0, 5, dt)
       a.neck = go(a.neck, b.sky || b.do === Do.Fly ? 0.75 : 0.1, 5, dt); a.head = go(a.head, -a.neck * 0.75 - a.pitch, 6, dt); a.side = 0
       return

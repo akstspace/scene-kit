@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Rig, newAct, pose } from '../src/people/pose'
-import { BONES, type Bone } from '../src/people/shape'
+import { BONES, partOf, shape, type Bone } from '../src/people/shape'
 import { Steps } from '../src/people/steps'
 import { bodyOf, compose } from '../src/people/wardrobe'
 
@@ -42,6 +42,40 @@ it.each([24, 25, 30])('keeps Mara grounded through a turn and stop at %i fps', f
   expect(maxJump * fps).toBeLessThan(3)
   expect(lastAir).toBeLessThan(3.5)
   for (const foot of steps.feet) expect(foot.up).toBeLessThan(0.001)
+})
+
+it.each([24,30,60])('starts from parallel feet without a deep crouch or a toe scraping the floor at %i fps', fps => {
+  const body = compose({ head:'man-casual', wear:'rain' }), rig = new Rig(body)
+  const { position,weight } = shape(body), bones = new Float32Array(12*BONES.length)
+  const steps = new Steps(.1,rig.ahead,body.tall/1.75), act = newAct()
+  let low = Infinity, drop = 0
+  for (const phase of [0,.5]) for (const ramp of [0,.35]) {
+    steps.reset(0,0,0,phase)
+    let z = 0
+    for (let frame=0;frame<=fps*2;frame++) {
+      const t = frame/fps, v = frame ? 1.35 * (ramp ? Math.min(1,t/ramp) : 1) : 0
+      z -= v/fps
+      steps.update(1/fps,0,z,0,0,-v)
+      pose(bones,0,rig,steps,act,0,z,0,v,1,t)
+      drop = Math.max(drop,rig.pelvis[1]-steps.hip)
+      // Check the whole outsole as the heel lifts; contact at the ball alone
+      // would miss a toe rotating down through the floor on the next frame.
+      for (const [j,f] of steps.feet.entries()) if (f.air) {
+        const shoe = partOf(j ? 'shoeL' : 'shoeR')
+        for (let i=shoe.at; i<shoe.at+shoe.rows*shoe.cols; i++) {
+          let y = 0
+          for (let k=0;k<4;k++) {
+            const a = shoe.bones[k]*12+4
+            y += weight[4*i+k]*(position[3*i]*bones[a]+position[3*i+1]*bones[a+1]+position[3*i+2]*bones[a+2]+bones[a+3])
+          }
+          low = Math.min(low,y)
+        }
+      }
+    }
+  }
+  expect(drop).toBeLessThan(.075)
+  expect(low).toBeGreaterThan(-.003)
+  expect(low).toBeLessThan(.02)
 })
 
 function walk(fps: number) {

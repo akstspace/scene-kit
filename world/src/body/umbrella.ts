@@ -1,7 +1,7 @@
 import * as T from 'three'
 import {makeGrip,gripSkin} from './grip'
 import {makeRunoff,poseRig,type Conditions} from './runoff'
-import {bodyImage} from './skin'
+import {bodyImage,dermisImage} from './skin'
 import {Stack} from '../textures/load'
 import {merge} from './mesh'
 import {renderCache} from '../render'
@@ -13,12 +13,12 @@ export function canopy(i:number,r:number,u=0){
  return v(.699*r*((1-u)*sin(a)+u*sin(b)),.733-.263*r*r-.017*r+.015*r*t+.003*r*r*sin(5*u*PI)*t,-.699*r*((1-u)*cos(a)+u*cos(b)))
 }
 export async function makeUmbrella(camera:T.PerspectiveCamera,renderer:T.WebGLRenderer){
- const images=await Promise.all((['skin','hand-back','hand-palm','lycra','grip'] as const).map(bodyImage))
+ const images=await Promise.all([bodyImage('skin'),bodyImage('hand-back'),bodyImage('hand-palm'),dermisImage(),bodyImage('lycra'),bodyImage('grip')])
  return renderCache(()=>{
-  const skin=new Stack(1024,1,{bumps:true}),hands=new Stack(1254,2,{bumps:true,repeat:false})
+  const skin=new Stack(1024,1,{bumps:true}),hands=new Stack(1254,3,{bumps:true,repeat:false})
   skin.fill(renderer,[{layer:0,img:images[0],bump:1.1}])
-  hands.fill(renderer,images.slice(1,3).map((img,layer)=>({img,layer,bump:1.5})))
-  const [cloth,rubber]=images.slice(3).map(img=>{
+  hands.fill(renderer,images.slice(1,4).map((img,layer)=>({img,layer,bump:1.5})))
+  const [cloth,rubber]=images.slice(4).map(img=>{
    const tex=new T.Texture(img);tex.colorSpace=T.SRGBColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;tex.needsUpdate=true;return tex
   })
   const sweat={value:0},material=gripSkin({uSweat:sweat,uSkin:{value:skin.color.texture},uSkinN:{value:skin.bumps!.texture},uHand:{value:hands.color.texture},uHandN:{value:hands.bumps!.texture}})

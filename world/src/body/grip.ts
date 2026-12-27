@@ -166,7 +166,9 @@ export function makeGrip(camera:T.Camera,umbrella:T.Group,cloth:T.Texture,rubber
   for(let i=FORE;i<FORE+3;i++)bones[i].compose(pivot,full,ones)
   bones[WRIST].compose(wrist,half,ones);bones[HAND].compose(wrist,base,ones)
    const [over,down,roll,mcp,ip]=[-.10,.357,.843,.819,.137]
-   pose(bones,{thumb:{over:over+.022*(weight-.5),down:down-.013*lift,roll:roll+.014*(weight-.5),bend:[mcp+.028*(weight-.5),ip+.027*(weight-.5)]},fingers:curls.map(([a,b,c,spread],j)=>{
+   // Let the thumb settle later than the index when the grip readjusts.
+   const settle=Math.pow(.5+.5*cos(t*.81-.26),10), pressure=weight-.5
+   pose(bones,{thumb:{over:over+.035*pressure-.018*lift,down:down-.024*lift,roll:roll+.033*pressure+.017*settle,bend:[mcp+.046*pressure-.042*lift,ip+.065*pressure+.083*settle-.05*lift]},fingers:curls.map(([a,b,c,spread],j)=>{
    const bend=(weight-.48)*.026+.004*sin(t*(1.17+j*.12)+j)+.008*gust-(j===0?.049:j===3?.023:.007)*lift
    return {bend:[a+bend,b+bend,c+1.4*bend],spread}
   }) as HandPose['fingers']})

@@ -104,7 +104,7 @@ const fineRow = (r: number) => fineIndex(r, 19, 45)
 /** Rows of the torso: tucked in, rim, then neckline to armpit, armpit to waist, the edge there, waist to hem, hem. */
 const T = { pit: 18, waist: 32, low: 46, rows: 49 }
 /** Rows of a limb: to the edge of a short sleeve or shorts, and to the wrist or ankle. */
-const L = { cap: 5, step: 14, end: 26, rows: 29 }
+const L = { cap: 6, step: 22, end: 45 }
 
 const part = (id: string, vs: number[], segs: number, pic: Part['pic'], chart: Part['chart'], bones: Bone[], kind: number, mid: Keep, far: Keep, lying = false): Part =>
   ({ id, rows: vs.length, cols: segs + 1, vs, pic, chart, flip: id.endsWith('L') && id !== 'stole', lying, bones: [0, 1, 2, 3].map((i) => b(bones[i] ?? bones[0])) as Part['bones'], at: 0, kind, mid, far })
@@ -113,14 +113,15 @@ const TORSO_V = [0, 0.004, 0.008, ...seq(0.008, 0.3, T.pit - 2), ...seq(0.3, 0.5
 const LIMB_V = [0, ...seq(0, 0.47, L.step - 1), 0.48, 0.49, ...seq(0.49, 0.975, L.end - L.step - 2), 0.985, 0.993, 1]
 
 /** Hair: cards of CARD_ROWS x 2 points each, at places that are the same on every head. */
-export const CARDS = 196, CARD_ROWS = 5
-const TORSO_MID = [1, 4, 7, 10, 14, 18, 22, 27, 32, 34, 38, 42, 46, 48], TORSO_FAR = [2, 8, 18, 32, 46], LIMB_MID = [0, 3, 6, 9, 12, 14, 16, 20, 23, 26, 28], LIMB_FAR = [0, 5, 14, 26]
+export const CARDS = 326, CARD_ROWS = 5
+const TORSO_MID = [1, 4, 7, 10, 14, 18, 22, 27, 32, 34, 38, 42, 46, 48], TORSO_FAR = [2, 8, 18, 32, 48], LIMB_MID = [0, 4, 8, 13, 18, 22, 24, 29, 34, 40, 45, 47], LIMB_FAR = [0, 7, 22, 45]
 const LEG = [640, 0, 224, 448] as const, ARM = [864, 0, 160, 320] as const, SHOE = [864, 320, 160, 176] as const, EAR = [0, 544, 80, 96] as const
 export const PARTS: Part[] = [
   part('head', headV.map(v => v / (HEAD_ROWS - 1)), headU.length - 1, 'head', [0, 0, 640, 544], ['chest', 'head'], Kind.Head, [20, 4], [7, 8]),
-  part('torso', TORSO_V, 72, 'cloth', [0, 0, 640, 640], ['pelvis', 'chest', 'hemR', 'hemL'], Kind.Cloth, [TORSO_MID, 4], [TORSO_FAR, 9]),
-  part('legR', LIMB_V, 32, 'cloth', LEG, ['pelvis', 'thighR', 'shankR', 'footR'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 8]),
-  part('legL', LIMB_V, 32, 'cloth', LEG, ['pelvis', 'thighL', 'shankL', 'footL'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 8]),
+  // Both seam corners (columns 4 and 12 on the thigh) survive decimation.
+  part('torso', TORSO_V, 64, 'cloth', [0, 0, 640, 640], ['pelvis', 'chest', 'hemR', 'hemL'], Kind.Cloth, [TORSO_MID, 4], [TORSO_FAR, 4]),
+  part('legR', LIMB_V, 40, 'cloth', LEG, ['pelvis', 'thighR', 'shankR', 'footR'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 4]),
+  part('legL', LIMB_V, 40, 'cloth', LEG, ['pelvis', 'thighL', 'shankL', 'footL'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 4]),
   part('armR', LIMB_V, 32, 'cloth', ARM, ['chest', 'upperR', 'foreR', 'handR'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 8]),
   part('armL', LIMB_V, 32, 'cloth', ARM, ['chest', 'upperL', 'foreL', 'handL'], Kind.Cloth, [LIMB_MID, 4], [LIMB_FAR, 8]),
   part('shoeR', even(32), 24, 'cloth', SHOE, ['shankR', 'footR', 'toeR'], Kind.Shoe, [7, 3], [3, 6]),
@@ -457,8 +458,28 @@ const roll = (distance: number, width: number) => {
 /** Filling between the seams of a quilted jacket. */
 const puff = (p: Body, v: number, f: number) => p.quilt ? p.quilt[1] * (0.25 + 0.75 * Math.sqrt(Math.abs(Math.sin(Math.PI * v * p.quilt[0])))) * (1 + 0.12 * Math.sin(f * 9 + v * 60)) : 0
 
+// Match the two trouser legs to the same ring at the seat. The eight inside
+// edges on each thigh meet each other under the pelvis. The remaining 32
+// edges continue exactly around half the seat, including in the coarse meshes.
+const seatHeight = (p: Body) => Math.max(p.torso.at(-1)![0], Math.min(p.joints.hipR[1] - .079, Math.min(...(p.waist ?? [p.tall])) - .062))
+export function trouserColumn(side: number, c: number) {
+  const u = side ? 40 - c : c
+  if (u > 4 && u < 12) return -1
+  const along = (u + 28) % 40
+  return 32 + (side ? -along : along)
+}
+function seat(p: Body, c: number, y: number) {
+  const sign = c < 32 ? -1 : 1, col = Math.abs(c - 32), rows = p.legs[col === 32 || sign > 0 ? 0 : 1]
+  const angle = (col - 8) * Math.PI / 20, width = Math.abs(at(rows,y,sign < 0 ? 1 : 2))
+  const front = at(rows,y,3), back = at(rows,y,4), middle = (front + back) * .5
+  const inner = Math.min(col,32 - col), k = smooth(inner,0,6)
+  const x = width * .5 * (1 + pow(Math.sin(angle),.94)) * smooth(inner,0,2)
+  const depth = mix(col < 16 ? .58 : -.58, pow(Math.cos(angle),.94), k)
+  return [sign*x, middle - .5*(back-front)*depth]
+}
+
 function torso(p: Body, put: Put, position: Float32Array) {
-  const P = partOf('torso'), R = p.torso, n = P.rows, top = p.collar[1], low = R[R.length - 1][0], pit = p.joints.pit[1], hip = p.joints.hipR[1]
+  const P = partOf('torso'), R = p.torso, n = P.rows, top = p.collar[1], low = p.skirt ? R[R.length - 1][0] : seatHeight(p), pit = p.joints.pit[1], hip = p.joints.hipR[1]
   const flat = p.waist ?? [mix(pit, low, 0.55), mix(pit, low, 0.55), mix(pit, low, 0.55)], edge = p.waist ? (p.tuck ? -1 : 1) : 0
   for (let r = 0; r < n; r++) for (let c = 0; c < P.cols; c++) {
     const f = angle(c, P.cols), k = Math.cos(f), line = neckline(p, f), w = round3(flat, f), below = r > T.waist, bare = skinAt(p, f)
@@ -498,7 +519,7 @@ function torso(p: Body, put: Put, position: Float32Array) {
     }
     const e = 2 / (p.skirt ? mix(2.5, 2.15, smooth(-y0, -pit, -low)) : mix(2.4, 2.9, smooth(-y0, -pit, -low)))
     // Trousers: over the last hand's breadth the seat sinks into the legs, which carry on where it ends.
-    const sink = p.skirt ? 0 : 0.012 * smooth(-y0, -low - 0.09, -low)
+    const sink = p.skirt ? 0 : .004 * smooth(-y0, -low - .09, -low)
     if (p.skirt) {
       const drape = wave(p, f, y0, hip, low)
       off += drape + (r === T.low ? 0.002 : 0)
@@ -516,7 +537,15 @@ function torso(p: Body, put: Put, position: Float32Array) {
     if (bare && r < 7) ao = mix(ao, neckLight(y - line, k), bare * (1 - smooth(r, 3, 7)))
     // Arms shade the flanks.
     ao *= 1 - 0.3 * smooth(Math.abs(Math.sin(f)), 0.75, 1) * smooth(-y, -pit - 0.03, -pit + 0.02) * smooth(y, pit - 0.45, pit - 0.1)
-    if (!p.skirt) ao *= 1 - 0.35 * smooth(-y, -low - 0.05, -low) * bell(Math.sin(f) / 0.35)
+    if (!p.skirt && r > T.waist + 2) {
+      const t = (r - T.waist - 2) / (n - T.waist - 3)
+      const [tx,tz] = seat(p,c,low), pull = smooth(t,.15,1)
+      // Above the inseam, tension folds lead out towards the hip.
+      const crease = .0032 * roll(y-low-.062+.042*Math.abs(Math.sin(f)),.017) * Math.sin(Math.PI*t)
+      const shade = .24 * bell(Math.sin(f)/.23) * pull
+      put(P,r,c,mix(x,tx,pull),mix(w-.003,low,t),mix(z,tz,pull)-k*crease,1-shade+Math.min(0,crease)*25)
+      continue
+    }
     put(P, r, c, mix(x, nx, u), y, mix(z, nz, u), ao)
   }
   // When the source neck leans forward, the first shoulder ring can turn
@@ -535,7 +564,7 @@ function torso(p: Body, put: Put, position: Float32Array) {
 }
 
 function leg(p: Body, side: 0 | 1, put: Put) {
-  const P = partOf(side ? 'legL' : 'legR'), R = p.legs[side], top = R[0][0], low = R[R.length - 1][0], knee = p.joints[side ? 'kneeL' : 'kneeR'][1], step = p.shorts ?? knee, hem = p.torso[p.torso.length - 1][0]
+  const P = partOf(side ? 'legL' : 'legR'), R = p.legs[side], top = p.skirt ? R[0][0] : seatHeight(p), low = R[R.length - 1][0], knee = p.joints[side ? 'kneeL' : 'kneeR'][1], step = p.shorts ?? knee, hem = p.torso[p.torso.length - 1][0]
   for (let r = 0; r < P.rows; r++) for (let c = 0; c < P.cols; c++) {
     const f = angle(c, P.cols), below = r > L.step
     let y = r <= L.step ? mix(top, step, r / L.step) : r === L.step + 1 ? step - 0.001 : mix(step - 0.0025, low, Math.min(1, (r - L.step - 2) / (L.end - L.step - 2))), y0 = y, off = 0, g = r ? 1 : 0.6, ao = 1
@@ -572,17 +601,25 @@ function leg(p: Body, side: 0 | 1, put: Put) {
     // Inner sides of the legs see each other.
     ao *= 1 - 0.32 * smooth(-Math.sin(f) * (side ? -1 : 1), 0.2, 1) * smooth(y, knee - 0.1, top - 0.1)
     let x0 = at(R, y0, 1), x1 = at(R, y0, 2), z0 = at(R, y0, 3), z1 = at(R, y0, 4)
-    if (p.trainers && y < .16) {
+    if ((p.trainers || !bare) && y < .16) {
       // The measured lower leg includes the tongue and back of the shoe.
       // Tuck the ankle inside its collar, leaving the laces unobstructed.
       const [x,,z] = p.joints[side ? 'ankleL' : 'ankleR']
-      const fit = 1 - smooth(y, .082, .16)
+      const fit = 1 - smooth(y, .085, p.trainers ? .16 : .14)
       x0 = mix(x0, x-.029, fit); x1 = mix(x1, x+.029, fit)
       z0 = mix(z0, z-.034, fit); z1 = mix(z1, z+.032, fit)
     }
     // Nobody sees the legs inside a skirt; thin ones never come through it.
     if (p.skirt) g *= mix(0.42, 1, smooth(-y, -hem - 0.13, -hem + 0.01))
-    put(P, r, c, (x0 + x1) / 2 + ((x1 - x0) / 2 + off) * pow(Math.sin(f), 0.94) * g, y, (z0 + z1) / 2 - ((z1 - z0) / 2 + off) * pow(Math.cos(f), 0.94) * g + (p.skirt ? 0.02 * smooth(y, hem, hem + 0.15) : 0), ao)
+    let x = (x0+x1)/2 + ((x1-x0)/2+off)*pow(Math.sin(f),.94)*g
+    let z = (z0+z1)/2 - ((z1-z0)/2+off)*pow(Math.cos(f),.94)*g
+    if (!p.skirt && r < 5) {
+      const col = trouserColumn(side,c), d = (side ? 40-c : c) - 4, blend = smooth(r,0,5)
+      const [tx,tz] = col < 0 ? [0,mix(seat(p,64,top)[1],seat(p,32,top)[1],d/8)] : seat(p,col,top)
+      x = mix(tx,x,blend); z = mix(tz,z,blend)
+      ao = mix(col < 0 ? .7 : 1-.24*bell(Math.sin(angle(col,65))/.23),ao,blend)
+    }
+    put(P,r,c,x,y,z+(p.skirt ? .02*smooth(y,hem,hem+.15) : 0),ao)
   }
 }
 
@@ -601,8 +638,11 @@ function arm(p: Body, side: 0 | 1, put: Put) {
       if (p.sleeve) g = [0.8, 0.6][r - L.end - 1]; else { off = [-0.0025, -0.005][r - L.end - 1]; slide = -[0, 0.03][r - L.end - 1]; ao = [0.45, 0.2][r - L.end - 1] }
     } else if (!p.sleeve) off += 0.0022 * smooth(s, 0.9, 1)
     const read = (q: number) => { const t = clamp(q, 0, 1) * (n - 1), i = Math.min(n - 2, Math.floor(t)), h = t - i; return (k: number) => mix(R[i][k], R[i + 1][k], h) }
-    const v = read(s), v0 = read(s0), i = Math.min(n - 2, Math.floor(clamp(s, 0, 1) * (n - 1)))
-    let dx = R[i + 1][0] - R[i][0], dy = R[i + 1][1] - R[i][1]
+    const v = read(s), v0 = read(s0)
+    // Smooth the section frame along the arm. Following individual digitized
+    // outline segments literally puts a step across the exposed elbow.
+    const ahead = read(s+.076), behind = read(s-.076)
+    let dx = ahead(0)-behind(0), dy = ahead(1)-behind(1)
     const l = Math.hypot(dx, dy), w = v0(3); dx /= l; dy /= l
     // At a bare wrist use the hand's frame, not the last two samples of
     // the forearm outline. The two axes can differ by more than 15 degrees.
@@ -628,14 +668,25 @@ function arm(p: Body, side: 0 | 1, put: Put) {
       const fore = .0036 * bell((s-hinge-.13-.029*outer)/.14) * (1+.18*outer)
       const wrist = .002 * smooth(s,.72,.95) * (p.sleeve ? 1 : .65)
       let more = off + fold + shoulderCap + upper + fore + wrist
+      if (p.sleeve && below) {
+        const inner = Math.max(0,front), crook = bell((s-hinge-.013*outer)/.034)
+        const biceps = bell((s-hinge+.19)/.135)*inner**2
+        const brachial = bell((s-hinge-.117+.035*front)/.127)*(.5+.5*outer)
+        more += .0038*biceps + .0034*brachial + crook*(.0028-.0054*inner**3)
+        more += .0022*bell((s-.946)/.026)*Math.max(0,-front)**5
+      }
       if (p.quilt && r > L.cap && r <= L.end) more += puff(p, P.vs[r] * 0.6, f) * 0.8 * smooth(s, 0.02, 0.12) * (1 - smooth(s, 0.93, 1))
-      const match = p.sleeve ? smooth(s,.81,1) : 0, scale = p.hands[side][6] / .0425
-      const x = Math.sin(f) * mix(w + more, .0215*scale, match) * g, flank = smooth(-Math.sin(f) * (side ? -1 : 1), 0.3, 1) * smooth(s, 0.05, 0.18) * (1 - smooth(s, 0.5, 0.8))
-      const depth = mix(v0(4) + more, .028*scale, match)
+      const match = p.sleeve ? smooth(s,.79,1) : 0, scale = handScale(p.hands[side])
+      const flare = 1 + .058*bell((s-.956)/.052) + .17*smooth(1-s,0,.14)
+      const x = Math.sin(f) * mix(w + more, .0215*scale*flare, match) * g, flank = smooth(-Math.sin(f) * (side ? -1 : 1), 0.3, 1) * smooth(s, 0.05, 0.18) * (1 - smooth(s, 0.5, 0.8))
+      const depth = mix(v0(4) + more, .028*scale*flare, match)
       put(P, r, c, v(0) - dx * (w * out - slide) - dy * x, v(1) - dy * (w * out - slide) + dx * x, v(2) - Math.cos(f) * depth * g, ao * (1 - 0.35 * flank) * (1 + 20 * Math.min(0, fold)))
     }
   }
 }
+
+/** Limit the breadth measured on an open, splayed hand to the width of the palm. */
+export const handScale = (hand: number[]) => Math.min(hand[6],hand[5]*.235) / .0425
 
 /** Middle of a phone lying in the right palm of the measured body, with the directions along the fingers and out of the palm. */
 export function palm(p: Body) {
@@ -647,7 +698,7 @@ export function palm(p: Body) {
  * measured body: a 3x4 matrix, row by row. The left hand is the right one in a mirror.
  */
 export function handFrame(p: Body, side: 0 | 1) {
-  const [wx, wy, wz, dx, dy, len, hb] = p.hands[side], out = side ? -1 : 1, a = hb / 0.0425, s = len / 0.184, nx = -dy * out, ny = dx * out
+  const [wx, wy, wz, dx, dy, len] = p.hands[side], out = side ? -1 : 1, a = handScale(p.hands[side]), s = len / .18, nx = -dy * out, ny = dx * out
   return Float64Array.of(0, nx * a, -dx * s, wx, 0, ny * a, -dy * s, wy, a, 0, 0, wz)
 }
 
@@ -664,9 +715,14 @@ function shoe(p: Body, side: 0 | 1, put: Put) {
   const P = partOf(side ? 'shoeL' : 'shoeR'), R = p.shoes[side], n = P.rows, thick = p.sole ?? 0.022, half = (P.cols - 1) / 2
   for (let r = 0; r < n; r++) {
     // Rings crowd at heel and toe, where the outline turns.
-    const s = clamp((r - 1) / (n - 3), 0, 1), i = (s - 0.09 * Math.sin(s * Math.PI * 2)) * (R.length - 1), a = Math.min(R.length - 2, Math.floor(i)), q = i - a, e = r === 0 || r === n - 1
+    const s = clamp((r - 1) / (n - 3), 0, 1), raw = s - .09 * Math.sin(s * Math.PI * 2)
+    // Sample the toe by angle. Equal depth increments leave one very wide
+    // final strip on either side of the centre of a rounded toe box.
+    const arc = Math.max(0, (r - (n-9)) / 8)
+    const t = mix(raw, 1 - .18 * (1 - Math.sin(arc * Math.PI * .5)), smooth(arc,0,.68))
+    const i = t * (R.length - 1), a = Math.min(R.length - 2, Math.floor(i)), q = i - a, e = r === 0 || r === n - 1
     const v = (k: number) => mix(R[a][k], R[a + 1][k], q)
-    const z = v(0), t = i / (R.length - 1), inner = side ? 1 : -1
+    const z = v(0), inner = side ? 1 : -1
     // Keep the photographed toe spring and rear bevel, but seat both load-bearing patches.
     const arch = smooth(t, .24, .38) * (1 - smooth(t, .38, .55))
     const low = Math.max(0, v(4)) * (1 - smooth(t, 0, .095) + smooth(t, .77, 1)) + arch * .004
@@ -674,13 +730,17 @@ function shoe(p: Body, side: 0 | 1, put: Put) {
     const toe = smooth(t, .69, 1), x = v(1) + inner * (.009 * toe - .003 * arch)
     // The last measured row still has width. Close the toe with an oval
     // over the last few rings instead of connecting that row to a point.
-    const cap = Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .81) / .195) ** 2))
-    const w = e ? 0 : mix(v(2) - .003 * arch, R[R.length - 4][2] * cap, smooth(t, .81, .94)) * (.73 + .27 * smooth(t, 0, .065))
+    const cap = Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .762) / .238) ** 2))
+    const w = e ? 0 : mix(v(2) - .003 * arch, R[R.length - 4][2] * cap, smooth(t, .785, .915)) * (.73 + .27 * smooth(t, 0, .065))
     const collar = bell((t - .21) / .145), tongue = bell((t - .43) / .12)
     const instep = p.trainers ? .017 * bell((t-.41)/.16) - .008 * smooth(t,.53,.73) : 0
-    const vampHeight = Math.max(v(3) + .007 * collar + .006 * tongue - .009 * toe + instep, low + thick + .004)
-    const sole = Math.min(low + thick * (1 - .32 * toe), mix(low, vampHeight, .62)), end = e ? (r ? -.0015 : .002) : 0
-    const top = mix(sole, vampHeight, Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .91) / .093) ** 2)))
+    // The rear measurement includes the bevel of the sole. Continue the
+    // actual collar down a rounded heel instead of following that dip twice.
+    const heel = R[1][3] - .026 * (1 - smooth(t,0,.068))
+    const vamp = mix(heel,v(3),smooth(t,.045,.086))
+    const vampHeight = Math.max(vamp + .007 * collar + .006 * tongue - .009 * toe + instep, low + thick + .004)
+    const sole = Math.min(low + thick * (1 - .46 * toe), mix(low, vampHeight, .62)), end = e && !r ? .002 : 0
+    const top = mix(sole, vampHeight, Math.sqrt(Math.max(0, 1 - Math.max(0, (t - .88) / .12) ** 2)))
     for (let c = 0; c < P.cols; c++) {
       // Rounded upper, a welt that stands out a little, an upright edge, a flat sole.
       const j = Math.abs(c - half), m = Math.sign(c - half), cut = half - 5
@@ -692,15 +752,22 @@ function shoe(p: Body, side: 0 | 1, put: Put) {
         if (w > 0) {
           const across = u / w
           const vamp = bell((t-.665)/.07) * Math.sin(t*82 + .7*across*across)
-          h += .004 * tongue * bell((across - .34) / .15) - .005 * toe * crown * (1 - inner * m) * across
+          h += .004 * tongue * bell((across - .34) / .15) - .005 * toe * cap * crown * (1 - inner * m) * across
           h += crown * (.0013*vamp + .0028*collar*bell((across-.62)/.2))
           if (p.trainers) h += .005 * tongue * bell(across/.57) + .006 * collar * bell((across-.73)/.18)
         }
         ao = mix(.8, 1, crown) * (1 - .28 * collar * crown ** 3)
       }
-      else { const g = j - cut - 1; u = [w + 0.0025, w + 0.003, w + 0.001, w * 0.55, 0][g]; h = [sole, mix(low, sole, 0.4), low, low, low][g]; if (e) { u = 0; h = [sole, mix(low, sole, 0.4), low, low, low][g] } ao = [1, 0.8, 0.6, 0.4, 0.4][g] }
-      const bevel = .006 * smooth(t,.78,1) - .009 * (1-smooth(t,0,.15))
-      put(P, r, c, x + u * m, h, z + end + bevel*(u/.05)**2, ao)
+      else {
+        const g = j - cut - 1, rim = e ? 0 : cap
+        u = [w + .0025*rim, w + .003*rim, w + .001*rim, w * .55, 0][g]
+        h = [sole, mix(low, sole, .4), low, low, low][g]
+        ao = [1, .8, .6, .4, .4][g]
+      }
+      const bevel = .006 * smooth(t,.71,.96) - .009 * (1-smooth(t,0,.15))
+      // Roll the bumper back into the toe spring at the edge of the tread.
+      const lip = smooth(t,.79,.991) * (.005 * (1-smooth(h-low,0,.011)) + .002 * smooth(h-sole,0,.014))
+      put(P, r, c, x + u * m, h, z + end + bevel*(u/.05)**2 + lip, ao)
     }
   }
 }
@@ -724,10 +791,11 @@ function extra(p: Body, id: 'knot' | 'pack', put: Put) {
         // from the shoulders and reach slightly different lengths.
         const curl = .19 * Math.sin(4*t), lock = 7*(f + curl), tip = smooth(t,.6,1)
         const tuft = .48*Math.sin(lock) + .32*Math.cos(3*f + 4*t) + .2*Math.sin(13*f - t)
-        const width = g * (1 + (.14 + .21*tip)*tuft) * (.93 - .19*tip)
+        const tie = bell((t-.155)/.037)
+        const width = g * (1 + (.17 + .21*tip)*tuft) * (.95 - .19*tip) * (1-.26*tie)*(.68+.32*smooth(t,0,.19))
         const x = at(R,y,1) + Math.sin(f)*at(R,y,2)*width + .007*Math.sin(5.5*t)
-        const z = (z0 + z1)/2 - Math.cos(f)*(z1-z0)*.5*width + .013*tip
-        put(P, r, c, x, y + g*tip*.011*tuft, z, .81 + .12*tuft - .09*Math.cos(f))
+        const z = (z0 + z1)/2 - Math.cos(f)*(z1-z0)*.5*width + .013*tip - .014*(1-smooth(t,.01,.16))
+        put(P, r, c, x, y + g*tip*.011*tuft, z, .81 + .12*tuft - .09*Math.cos(f)-.23*tie)
         continue
       }
       if (E.kind === 'bun') {
@@ -972,6 +1040,14 @@ export function shape(p: Body): Shape {
   for (const id of ['torso', 'legR', 'legL', 'armR', 'armL']) soften(partOf(id), normal, p.quilt && !id.startsWith('leg') ? 0 : 1)
   for (const id of ['shoeR', 'shoeL']) {
     const shoe = partOf(id)
+    // Left and right converge at the nose of the shoe. Give both sides the
+    // same tangent there before filtering the normals along the vamp.
+    const tip = shoe.at + (shoe.rows-1)*shoe.cols
+    for (let c = 0; c < shoe.cols; c++) {
+      const j = Math.min(c,shoe.cols-1-c)
+      normal.set([0,j <= 2 ? -.52 : j >= 6 ? .36 : 0,-1],3*(tip+c))
+      unit(normal,3*(tip+c))
+    }
     soften(shoe, normal, 2, i => 1 - smooth(Math.floor((i / 3 - shoe.at) / shoe.cols), shoe.rows - 10, shoe.rows - 3))
   }
   if (p.sleeve) for (const side of [0, 1] as const) {
@@ -1000,7 +1076,32 @@ export function shape(p: Body): Shape {
   }
   for (const id of ['armR', 'armL']) settle(partOf(id), position, normal, p.joints.pit[1])
   weights(p, position, weight)
+  if (!p.skirt) stitchSeat(normal)
   return { position, normal, weight, open }
+}
+
+function stitchSeat(n: Float32Array) {
+  const torso = partOf('torso'), last = torso.at + (torso.rows - 1)*torso.cols
+  const right = partOf('legR'), left = partOf('legL')
+  const join = (i: number, j: number) => {
+    for (let k=0;k<3;k++) n[3*i+k] += n[3*j+k]
+    unit(n,3*i); n.copyWithin(3*j,3*i,3*i+3)
+  }
+  for (const side of [0,1]) {
+    const leg = side ? left : right
+    for (let c=0;c<leg.cols-1;c++) {
+      const col = trouserColumn(side,c)
+      if (col >= 0) join(last+col,leg.at+c)
+      else if (!side) join(right.at+c,left.at+40-c)
+    }
+    n.copyWithin((leg.at+40)*3,leg.at*3,leg.at*3+3)
+  }
+  for (const col of [0,32]) {
+    const i = 3*(last+col), c = col ? 12 : 4
+    n[i] = 0; unit(n,i)
+    for (const v of [right.at+c,left.at+40-c]) n.copyWithin(v*3,i,i+3)
+  }
+  n.copyWithin(3*(last+64),3*last,3*last+3)
 }
 
 /** Smooth normals from the grid itself, joined across the seam. */
@@ -1085,10 +1186,19 @@ function weights(p: Body, pos: Float32Array, out: Float32Array) {
       if (P.id === 'stole') { w[0] += hang; hang2 = 0 }
       const f = angle((i - P.at) % P.cols, P.cols), q = Math.abs(f), s = q < 0.8 || q > 2.34 ? smooth(x, -0.07, 0.07) : 1 - smooth(q, 0.85, 2.3)
       w[2] = hang2 * s; w[3] = hang2 * (1 - s)
+      if (!p.skirt && P.id === 'torso') {
+        const t = seatWeight(p,x,y), share = q < .8 || q > 2.34 ? Number(x>0) : s
+        w[1] = Math.min(up,1-t) * smooth(y-seatHeight(p),0,.05); w[0] = 1-w[1]-t
+        w[2] = t*share; w[3] = t*(1-share)
+      }
     } else if (P.id.startsWith('leg')) {
       const hip = J[right ? 'hipR' : 'hipL'], knee = J[right ? 'kneeR' : 'kneeL'], ank = J[right ? 'ankleR' : 'ankleL']
       const k = smooth(-y, -knee[1] - 0.06, -knee[1] + 0.06), a = smooth(-y, -ank[1] - 0.03, -ank[1] + 0.03) * (p.bare ? 0.6 : 0.35), h = smooth(y, hip[1] + 0.02, hip[1] + 0.1) * 0.5
       w[0] = h; w[2] = k * (1 - a); w[3] = k * a; w[1] = 1 - w[0] - w[2] - w[3]
+      if (!p.skirt && y > knee[1]+.09) {
+        const seam = seatWeight(p,x,y)
+        w[1] = mix(seam,1,smooth(seatHeight(p)-y,0,.073)); w[0] = 1-w[1]
+      }
     } else if (P.id.startsWith('arm')) {
       const s = J[right ? 'shoulderR' : 'shoulderL'], e = J[right ? 'elbowR' : 'elbowL'], h = J[right ? 'wristR' : 'wristL']
       const t = ((x - s[0]) * (h[0] - s[0]) + (y - s[1]) * (h[1] - s[1])) / Math.hypot(h[0] - s[0], h[1] - s[1])
@@ -1106,6 +1216,8 @@ function weights(p: Body, pos: Float32Array, out: Float32Array) {
     for (let k = 0; k < 4; k++) out[i * 4 + k] = w[k]
   }
 }
+
+const seatWeight = (p: Body,x: number,y: number) => smooth(p.joints.hipR[1]-y,-.045,.135)*smooth(Math.abs(x),.008,.085)
 
 /** Place of a grid point in the chart, 0..1 each way, before the gutter. */
 export function chartUv(P: Part, r: number, c: number): [number, number] {

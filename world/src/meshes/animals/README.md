@@ -4,12 +4,18 @@ The kit lists 32 animal IDs. The world also has procedural versions of `dog` and
 
 | Representation | IDs | Motion limits |
 | --- | --- | --- |
-| Imported, animated | `dog`, `dog-husky`, `fox`, `wolf`, `cow`, `bull`, `horse`, `horse-white`, `donkey`, `deer`, `stag`, `alpaca` | Automatic Idle / Walk / Gallop. `play(name)` takes manual control at the authored rate. |
-| Imported, rigged at load | `dog-pug`, `cow-spotted`, `llama`, `sheep`, `pig`, `zebra` | Automatic breathing, head movement, blinking and four-legged walk. The pug also sniffs. No authored clips for `play(name)` or separate gallop. |
+| Imported, animated | `dog`, `dog-husky`, `fox`, `wolf`, `cow`, `bull`, `horse`, `horse-white`, `donkey`, `deer`, `stag`, `alpaca` | Automatic Idle / Walk / Gallop with species-specific head and tail movement on the softened library models. `play(name)` clears those offsets and takes manual control at the authored rate. |
+| Imported, rigged at load | `dog-pug`, `cow-spotted`, `llama`, `sheep`, `pig`, `zebra` | Automatic breathing, head movement, blinking and four-legged walk. All except sheep have articulated tails. The pug also sniffs. No authored clips for `play(name)` or separate gallop. |
 | Procedural quadrupeds | `cat`, `goat`, `squirrel`, `dog`, `cow` | Four linked legs; standing, walking, sitting and folding. The squirrel normally hops. No dedicated gallop cycle. |
 | Procedural flying birds | `pigeon`, `crow`, `sparrow`, `parakeet`, `gull` | Folded and extended wings, wrist sweep and trailing feet. The sparrow normally hops. Script altitude separately from the fly pose. |
 | Procedural ground birds | `chicken`, `heron` | Walking and neck articulation. These meshes lack usable extended wings. |
-| Procedural swimmers | `swan`, `duck`, `cormorant`, `pelican` | Waterline origin, body and neck articulation. No feet or extended wings. |
+| Procedural swimmers | `swan`, `duck`, `cormorant`, `pelican` | Waterline origin, roll and pitch from alternating strokes, head stabilization and tail movement. No feet or extended wings. |
+
+## Adding motion
+
+For procedural animals, register a function in `motion/index.ts`. The population controller copies the current pose after locomotion and scripted gaze, then applies the function once to that copy. The inputs are seconds with a per-animal offset, smoothed movement from 0 to 1, wing or hop phase in turns, unscaled back height in metres and the feeding flag. Use `act.stride` for distance-driven motion. Keep periodic signals continuous across a full turn and avoid storing frame history or drawing random numbers. Direct callers of `pose()` supply the finished pose themselves.
+
+For imports, `kit/pelage/index.mjs` pairs each coat function with a motion function. The coat receives a position in the original bind frame and a linear RGB multiplier. Animated imports use `(x, height, forward)`; the six automatic rigs use `(x, forward, height)`. The secondary motion function receives seconds, movement weight, stride angle in radians and gallop fraction. The mixer samples both stride clocks during a crossfade and restores the underlying pose before the next tick.
 
 ## Contact and timing
 
@@ -23,4 +29,4 @@ Blink and breathing timing follow the film clock, including `startTime` across c
 
 ## Checks
 
-From `scene-kit`, run `node --test --test-concurrency=1 kit/animal-gait.test.mjs kit/animal-rig.test.mjs` for imported clip data, playback and skinned foot contact. From `scene-kit/world`, run `node node_modules/vitest/vitest.mjs run test/animal-gait.test.ts --maxWorkers=1 --pool=threads --no-file-parallelism` for procedural transforms. Tests use the default coat and synthetic phases. They don't exercise the population controller or render the materials.
+From `scene-kit`, run `node --test --test-concurrency=1 kit/animal-gait.test.mjs kit/animal-rig.test.mjs` for imported clip data, playback and skinned foot contact. From `scene-kit/world`, run `node node_modules/vitest/vitest.mjs run test/animal-gait.test.ts test/animals.test.ts --maxWorkers=1 --no-file-parallelism` for procedural transforms, wing symmetry and the population controller. Review consecutive frames as well: watch the planted toes during starts and stops, check both wings as they unfold, and use a water surface at the swimming origin.
