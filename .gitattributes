@@ -1,0 +1,10 @@
+*.webp binary
+*.jpg binary
+*.glb binary
+*.bin binary
+*.flac binary
+stage/** -diff linguist-generated=true
+kit/library/** linguist-generated=true
+kit/library/*.mjs -diff
+skills/*/scripts/kit text eol=lf
+*.sh text eol=lf

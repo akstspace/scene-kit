@@ -1,0 +1,21 @@
+{
+  "name": "scene-kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.12" },
+  "type": "module",
+  "description": "A 3D world, actors and cameras for making short films from a script",
+  "scripts": {
+    "kit": "node kit/kit.mjs",
+    "test": "node --test --test-concurrency=1 kit/*.test.mjs tools/*.test.mjs",
+    "build": "sh tools/build-stage.sh"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.21.0",
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
+    "@ffprobe-installer/ffprobe": "2.1.2",
+    "playwright": "1.64.1",
+    "three": "^0.188.0"
+  }
+}
