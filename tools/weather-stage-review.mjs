@@ -154,4 +154,44 @@ try {
     assert.deepEqual(states[name], states[against])
     assert.ok(mean < .02 && changed < 4, `${name}: first frame drifted from ${against}`)
   }
+
+  // Hold the same drops in place. Measure only their linear RGB contribution
+  // so that lit rain streaks, the grip and auto-exposure can't pass this test.
+  const runoff = await page.evaluate(async () => {
+    const { Color, PointLight, WebGLRenderTarget } = await import('/three/build/three.module.js')
+    const { scene, camera, renderer } = gt
+    await gt.umbrella(true)
+    capture({ name:'umbrella', preset:'storm', seconds:1, against:'storm' })
+    const water = camera.getObjectByName('Hem, rivulets and spray')
+    const lamp = new PointLight(0xffa95a, 75, 12, 2)
+    const target = new WebGLRenderTarget(640, 360), previous = renderer.getRenderTarget()
+    const pixels = new Uint8Array(640 * 360 * 4)
+    const { background, environmentIntensity } = scene, mask = camera.layers.mask
+    camera.add(lamp)
+    camera.layers.set(29); lamp.layers.set(29); water.layers.set(29)
+    scene.background = new Color(0)
+    function sample(sky, distance, colour) {
+      scene.environmentIntensity = sky
+      lamp.position.set(-distance, 2, -2); lamp.color.set(colour)
+      renderer.setRenderTarget(target); renderer.render(scene, camera)
+      renderer.readRenderTargetPixels(target, 0, 0, 640, 360, pixels)
+      const rgb = [0,0,0]
+      for (let i=0; i<pixels.length; i+=4) for (let j=0; j<3; j++) rgb[j] += pixels[i+j]
+      return rgb
+    }
+    try {
+      return { unlit:sample(0, 15, 0xffffff), sky:sample(environmentIntensity, 15, 0xffffff),
+        warm:sample(0, 1, 0xffa95a), cool:sample(0, 1, 0x53baff), far:sample(0, 8, 0xffa95a) }
+    } finally {
+      renderer.setRenderTarget(previous); target.dispose(); lamp.removeFromParent()
+      camera.layers.mask = mask; scene.background = background; scene.environmentIntensity = environmentIntensity
+      await gt.umbrella(false)
+    }
+  })
+  checkShaders(page); assert.deepEqual(errors, [])
+  console.log('Umbrella runoff RGB:', runoff)
+  assert.deepEqual(runoff.unlit, [0,0,0], 'Runoff is self-lit')
+  assert.ok(runoff.sky.every(c => c > 100), 'Missing sky response')
+  assert.ok(runoff.warm[0] > 2 * runoff.warm[2] && runoff.cool[2] > 2 * runoff.cool[0], 'Missing lamp colour')
+  assert.ok(runoff.warm[0] > 2 * runoff.far[0], 'Missing lamp falloff')
 } finally { await browser?.close(); server.close() }
