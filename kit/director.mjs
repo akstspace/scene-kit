@@ -40,11 +40,11 @@ export class Set {
       Object.assign(p.act, { phone: 0, pockets: 0, talk: 0, mouth: 0, carry: 0, cup: 0, strap: 0, sit: 0, ride: 0, crank: 0, look: 0, nod: 0, swing: 1, sway: 1, stoop: 0 })
     }
     const draw = c.draw.bind(c)
-    c.draw = (dt, time) => {
+    c.draw = (dt, time, transitOnly = false) => {
       c.me.on = false // The stage puts its player under the camera on every tick.
       const n = c.walkers.people.length
       for (const a of this.actors.values()) if (a.p.on) c.walkers.people.push(a.p)
-      try { draw(dt, time) } finally { c.walkers.people.length = n }
+      try { draw(dt, time, transitOnly) } finally { c.walkers.people.length = n }
     }
     // Whoever rides gets a bicycle.
     const last = c.bikes.end.bind(c.bikes)
@@ -600,6 +600,7 @@ export class Set {
     gt.lens(this.focus ?? Math.hypot(c.tx - c.x, c.ty - c.y, c.tz - c.z), this.aperture ?? this.film.aperture ?? 0)
     this.airPath = weather.rain || weather.hail || weather.snow ? windPath(weather, this.weatherTime, this.airPath) : undefined
     gt.weather(this.airPath ? { ...weather, drift:this.airPath.position } : weather)
+    gt.metro?.((this.shot?.metro ?? this.film.metro) !== false, this.shot?.metroSeed ?? this.film.metroSeed ?? 0)
     const hour = solarHour(this.hour)
     if (hour !== this.lastHour) gt.setHour(this.lastHour = hour)
     // Sparse reviews still advance subject selection on every live tick.

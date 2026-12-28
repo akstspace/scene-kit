@@ -16,9 +16,9 @@ function tile(tx: number, ty: number) {
     for (let i = 0; ; i++) {
       try {
         const r = await fetch(url, { signal: AbortSignal.timeout(20000) })
-        if (r.status === 404 || r.status === 204) return parseTile(new ArrayBuffer(0), tx, ty) // open sea
+        if (r.status === 404 || r.status === 204) return parseTile(new ArrayBuffer(0), tx, ty, ctx.unit) // open sea
         if (!r.ok) throw new Error(`map tile returned HTTP ${r.status}`)
-        return parseTile(await r.arrayBuffer(), tx, ty)
+        return parseTile(await r.arrayBuffer(), tx, ty, ctx.unit)
       } catch (e) {
         if (i >= 2) throw e
         await new Promise((s) => setTimeout(s, 700 * 2 ** i))
@@ -88,7 +88,7 @@ self.onmessage = async (ev: MessageEvent<Req>) => {
     if (m.type === 'chunk') {
       const t = await tile(m.cx >> 2, m.cy >> 2)
       const data = buildChunk(t, m.cx & 3, m.cy & 3, ctx, m.small)
-      post({ type: 'chunk', id: m.id, data }, buffers(data))
+      post({ type: 'chunk', id: m.id, data }, buffers(data).concat(data.rails.map(line=>line.points.buffer as ArrayBuffer)))
     } else if (m.type === 'small') {
       const data = buildSmall(await tile(m.cx >> 2, m.cy >> 2), m.cx & 3, m.cy & 3, ctx, m.small)
       post({ type: 'small', id: m.id, data }, buffers(data))

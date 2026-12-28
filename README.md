@@ -42,14 +42,16 @@ Mapped films and custom sets with `lighting:'daylight'` share [outdoor lighting 
 
 Use `weather:'rainy'` on an outdoor shot. Add `weatherSound:.45` for matching ambience. Trigger local effects from actions with `S.sfx('door-latch')` or schedule them by time. Run `node kit/kit.mjs sfx step --json` to find footsteps and their lengths. [Weather and action sounds](skills/story-3d-video/references/weather.md) · [Sound library](kit/library/sfx/index.json)
 
-For [stereo traffic and boat sounds](skills/vehicle-audio/SKILL.md), set `vehicleSound:true` on a film or shot. The [bundled AI-generated effects](kit/library/vehicle-audio/index.json) cover 45 road vehicles, 22 boats and 12 horn or bell types. The listener follows the camera by default. Use `S.listenTo(actor)` to hear a pass from the pavement. Set `trafficHorns:false` to keep only the horns you cue with `S.horn`. Vehicle audio stays off unless enabled.
+Scene Kit builds viaducts, rail cuttings, stations and tunnels where the map provides suitable rail tags. Eligible metro tracks run three-car trains with seeded departures and station stops. Track types, stations and trains appear on the explorer minimap; press **M** near a platform or tunnel to look around. The explorer's **Weather** control also works there. [Metro filming controls and map limitations](skills/story-3d-video/references/api.md#mapped-metro)
+
+For [stereo vehicle sounds](skills/vehicle-audio/SKILL.md), set `vehicleSound:true` on a film or shot. The [bundled AI-generated effects](kit/library/vehicle-audio/index.json) cover 45 road vehicles, 22 boats, 12 horn or bell types and two metro environments. The listener follows the camera by default. Use `S.listenTo(actor)` to hear a pass from the pavement. Set `trafficHorns:false` to keep only the horns you cue with `S.horn`. Vehicle audio stays off unless enabled.
 
 ## Agent skills
 
 | Skill | For |
 | --- | --- |
 | `skills/story-3d-video` | Films: streets anywhere in the world or a studio, wide, vertical, square |
-| [`skills/vehicle-audio`](skills/vehicle-audio/SKILL.md) | Stereo vehicle and boat sounds, automatic traffic horns and timed cues |
+| [`skills/vehicle-audio`](skills/vehicle-audio/SKILL.md) | Stereo road, boat and metro sounds, automatic traffic horns and timed cues |
 | `skills/3d-assets` | Finding things: 386 models, including 100 landmarks, and 12 materials on this computer, searched with plain words |
 | `skills/3d-characters` | People who stay the same in every shot and every film |
 | `skills/3d-retexture` | New surfaces, logos and paint jobs for existing models |

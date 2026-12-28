@@ -40,6 +40,8 @@ export async function check(path) {
   if (film.compass !== undefined && (typeof film.compass !== 'boolean' || (film.compass && film.studio))) errors.push('compass requires a mapped location and a boolean value')
   if (film.foliage !== undefined && typeof film.foliage !== 'boolean') errors.push('foliage must be true or false')
   for (const q of [film, ...film.shots]) {
+    if (q.metro !== undefined && typeof q.metro !== 'boolean') errors.push(`${q.id ?? 'film'}: metro must be true or false`)
+    if (q.metroSeed !== undefined && !(Number.isInteger(q.metroSeed) && q.metroSeed>=0 && q.metroSeed<=0xffffffff)) errors.push(`${q.id ?? 'film'}: metroSeed must be an unsigned 32-bit integer`)
     if (q.umbrella !== undefined && typeof q.umbrella !== 'boolean') errors.push(`${q.id ?? 'film'}: umbrella must be true or false`)
     if (q.physics !== undefined && typeof q.physics !== 'boolean') errors.push(`${q.id ?? 'film'}: physics must be boolean; configure the solver in setup with S.physics(options)`)
     for (const key of ['wind','wetness']) if (Object.hasOwn(q,key)) errors.push(`${q.id ?? 'film'}: use weather.${key}`)

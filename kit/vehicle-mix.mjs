@@ -15,7 +15,7 @@ export function vehicleBankPath(env = process.env) {
   return existsSync(join(local, 'index.json')) ? local : bundled
 }
 
-let library, folder
+let library, folder, metroLibrary
 export function vehicleBank() {
   const path = vehicleBankPath()
   if (path !== folder) {
@@ -27,6 +27,11 @@ export function vehicleBank() {
 }
 function defaultReader(name) {
   const bank = vehicleBank()
+  // The original optional local bank predates rail. Preserve explicit bank selection.
+  if (!process.env.SCENE_KIT_VEHICLE_AUDIO && name.startsWith('drive-metro-') && !Object.hasOwn(bank.NOISES, name)) {
+    metroLibrary ??= openSfxLibrary(RATE, {}, bundled)
+    return metroLibrary.sfx(name)
+  }
   if (!Object.hasOwn(bank.NOISES, name)) throw new Error(`Missing vehicle sound ${name} in ${folder}`)
   return bank.sfx(name)
 }
@@ -167,8 +172,8 @@ export function mixVehicles(left, right, start, fps, frames, take, gain, duck, r
     const { id, model, samples } = track
     tracks.set(id, track)
     if (!samples.some(([f,,, speed, level]) => f < frames && speed > .05 && level > 0 && frameAt(f) < end)) continue
-    const cycle = hornClass(model) === 'cycle', idle = !cycle && !silentAtRest.has(model)
-    const cruise = cycle ? 8 : model.startsWith('boat-') ? (idle ? 9 : 4) : 22
+    const cycle = hornClass(model) === 'cycle', metro = model.startsWith('metro-'), idle = !cycle && !metro && !silentAtRest.has(model)
+    const cruise = cycle ? 8 : metro ? 31 : model.startsWith('boat-') ? (idle ? 9 : 4) : 22
     queue(`drive-${model}`, { id, samples, first:0, at:frameAt(0), gain:gain * (cycle ? .19 : .34), cruise, idle })
   }
   for (const cue of take.horns) {

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { FX, type Hub, type V3 } from '../meshes/vehicles/form'
 
 const { smoothstep, clamp } = THREE.MathUtils
-const FRONT = 4, REAR = 2, MAX = FRONT + REAR
+const FRONT = 4, REAR = 2, RAIL = 2, MAX = FRONT + REAR + RAIL
 export const TRACKS = 16
 
 // Measure once per model. The projected light must start outside the lens,
@@ -83,7 +83,7 @@ interface Car {
  * including scaled props and physics. Nothing here depends on the last draw. */
 export class RoadEffects {
   readonly group = new THREE.Group()
-  readonly lamps = Array.from({length:MAX}, (_, i) => light(i >= FRONT))
+  readonly lamps = Array.from({length:FRONT + REAR}, (_, i) => light(i >= FRONT))
   readonly contacts: Contact[] = []
   private readonly frame = new THREE.Matrix4()
   private readonly at = new THREE.Vector3()
@@ -93,7 +93,7 @@ export class RoadEffects {
   constructor() { this.group.visible = false; this.group.add(...this.lamps) }
 
   update(scene: THREE.Scene, camera: THREE.Camera, night: number, wetness: number, ground: (x:number,z:number)=>number,
-    shadows = FRONT, enabled = true) {
+    shadows = FRONT, enabled = true, rail: readonly THREE.SpotLight[] = []) {
     const cars = this.cars, contacts = this.contacts, { eye, frame, at, axis } = this
     const low = Math.max(night, .38 * wetness)
     cars.length = contacts.length = 0
@@ -151,13 +151,20 @@ export class RoadEffects {
     })
     this.group.visible = heads + tails > 0
     roadAir.uShadowN.value = n
-    roadAir.uCarN.value = heads + tails
     let slot = 0
     for (const l of this.lamps) if (l.visible) {
       roadAir.uCarPos.value[slot].set(...l.position.toArray(), l.distance)
       roadAir.uCarDir.value[slot].set(...l.target.position.toArray(), Math.cos(l.angle))
       roadAir.uCarCol.value[slot++].copy(l.color).multiplyScalar(l.intensity)
     }
+    for (const l of rail.slice(0,RAIL)) if (l.visible) {
+      l.getWorldPosition(at)
+      l.target.getWorldPosition(axis).sub(at).normalize()
+      roadAir.uCarPos.value[slot].set(at.x,at.y,at.z,l.distance)
+      roadAir.uCarDir.value[slot].set(axis.x,axis.y,axis.z,Math.cos(l.angle))
+      roadAir.uCarCol.value[slot++].copy(l.color).multiplyScalar(l.intensity)
+    }
+    roadAir.uCarN.value = slot
   }
   // Fade a bank before another vehicle takes its place. Compare with the
   // first excluded candidate in the current pose, so even sparse cuts have

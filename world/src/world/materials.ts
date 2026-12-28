@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { IMPACT_GLSL, SNOW_GLSL } from '../effects/weather-surface'
 import { TRACKS, tracks } from '../effects/road'
 import { aggregate } from '../textures/aggregate'
-import { SURF_GLSL, surf } from '../textures/surfaces'
+import { SURF_GLSL, surf, layer } from '../textures/surfaces'
 
 // The world is drawn into a linear HDR buffer and tone-mapped afterwards (src/render.ts), so fog blends in linear light.
 THREE.ShaderChunk.opaque_fragment += `
@@ -545,3 +545,38 @@ export const waterMask = new THREE.MeshBasicMaterial({ colorWrite: false, depthW
 Object.assign(waterMask, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp })
 /** Vertex-coloured railings, fences, hedges and garden walls */
 export const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })
+
+/** Poured concrete and stone on railway works. World-locked grain stays
+ * continuous at streamed joins; the station variant also masks roof coverage. */
+function railConcrete(station: boolean, tunnel = false) {
+  return patch(new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74 }), station?'metro-platform':tunnel?'metro-tunnel-concrete':'metro-concrete', s => {
+  Object.assign(s.uniforms, surf)
+  const local=station ? 'varying vec3 vPlatform;' : ''
+  s.vertexShader=s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRailWorld=(modelMatrix*vec4(position,1.)).xyz; ${station?'vPlatform=position;':''}`)
+  s.fragmentShader=s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local} uniform sampler2D uNoise; uniform float uWetness, uRain;
+    ${SURF_GLSL}`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 xy=vRailWorld.xz+vRailWorld.y*vec2(.34,.72);
+      vec4 grain=texture2D(uNoise,xy*1.6);
+      vec2 faceUV = xy * .39;
+      vec4 mineral=surfBump(faceUV,${layer('concrete')});
+      vec3 tone=surfTone(faceUV,${layer('concrete')});
+       float streak=texture2D(uNoise,vRailWorld.xz*.49+vRailWorld.y*vec2(.07,.035)).a;
+       float wash=texture2D(uNoise,xy*.065).r;
+       float exposed=${station?'mix(.16,1.,max(smoothstep(29.,31.3,abs(vPlatform.z)),smoothstep(4.62,4.92,vPlatform.y)))':tunnel?'.12':'1.'};
+       float wet=exposed*uWetness*smoothstep(.28,.65,wash+.24*streak);
+      diffuseColor.rgb *= (.77+.41*wash+.20*(grain.a-.5)) * (1.-.22*smoothstep(.53,.79,streak));
+      diffuseColor.rgb *= mix(vec3(1.),tone,.39) * (1.-wet*(.12+.20*wash));`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.66+.24*mineral.w,.32+.33*wash,wet);')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*(.32-.21*wet)${tunnel?'':'+.012*exposed*uRain*(grain.rg-.5)'});`)
+  })
+}
+export const metroConcrete = railConcrete(false)
+export const metroPlatform = railConcrete(true)
+// A bore can retain dampness, but outdoor rain does not strike its lining.
+export const metroTunnelConcrete = railConcrete(false, true)
+
+/** Open cuttings are the last painter-style layer before the depth sheet. */
+export const railCut = new THREE.MeshBasicMaterial({ color:0x303133, side:THREE.DoubleSide, depthTest:false, depthWrite:false,
+  stencilWrite:true, stencilRef:3, stencilFunc:THREE.AlwaysStencilFunc, stencilZPass:THREE.ReplaceStencilOp })

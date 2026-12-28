@@ -88,7 +88,7 @@ export function vehicleRecorder(stage, autoHorns = vehicleSettings(stage.film, s
       const source = { id, model, x:item.x, y, z:item.z, heading:item.heading, speed:Math.min(70, Math.abs(speed)),
         gain, distance, pan, length, traffic, driven:traffic || item.driver || item.rolling }
       nearby.push(source)
-      if (!model.startsWith('boat-') && !pedal(model)) road.push(source)
+      if (!model.startsWith('boat-') && !model.startsWith('metro-') && !pedal(model)) road.push(source)
     }
     stage.things.forEach((q, i) => {
       if (!q.show || q.held || q.group?.visible === false || !['vehicle','boat'].includes(stage.library.get(q.id)?.kind)) return
@@ -97,6 +97,15 @@ export function vehicleRecorder(stage, autoHorns = vehicleSettings(stage.film, s
     })
     for (const a of stage.actors.values()) if (a.show && a.ride) add(`a:${a.name}`, 'bike-road', a, a.p.y+.4, a.v, 1, 1.8)
     if (!stage.film.studio) {
+      // Sample the length of the train so its rear still passes after the cab.
+      // Attenuate through the cover and crossfade on the approach to a portal.
+      for (const q of world.world?.metro?.cars ?? []) {
+        const depth = Math.max(0, Math.min(1, (-q.y - 1) / 5))
+        const separation = Math.abs(depth - Math.max(0, Math.min(1, (-ear.y - 1) / 4)))
+        const level = .78 * (1 - .97 * separation)
+        add(`m:${q.id}:open`, 'metro-open', q, q.y+.6, q.speed, level * (1-depth), 17, true)
+        add(`m:${q.id}:tube`, 'metro-tunnel', q, q.y+.6, q.speed, level * depth, 17, true)
+      }
       if (world.traffic.group.visible) world.traffic.cars.forEach((c, i) => {
         if (c.on) add(`c${i}:${c.seed}`, c.id, c, c.y+.65, c.speed, .82, c.long, true)
       })

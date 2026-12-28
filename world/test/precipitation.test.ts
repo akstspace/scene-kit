@@ -70,6 +70,30 @@ it('keeps world positions through camera motion and reproduces a seeded mix afte
   field.dispose()
 })
 
+it('respects station cover and has a separate local runoff source beneath a roof', () => {
+  const { field, camera, mesh, draw }=setup()
+  const weather={...dry,rain:.45}
+  const open=draw(2,weather).length
+  expect(open).toBeGreaterThan(0)
+  field.update(camera,2,weather,[],()=>true)
+  expect(mesh().geometry.instanceCount).toBe(0)
+  const drips=[{x:0,y:5.5,z:-2,fall:2.1}]
+  let visible=false
+  for(let i=0;i<24;i++) {
+    field.update(camera,i/24,dry,[],()=>true,drips,1)
+    if(mesh().geometry.instanceCount) {
+      visible=true
+      const {drop}=mesh().geometry.attributes
+      expect(drop.getY(0)).toBeGreaterThanOrEqual(3.4)
+      expect(drop.getY(0)).toBeLessThanOrEqual(5.5)
+    }
+  }
+  expect(visible).toBe(true)
+  field.update(camera,2,dry,[],undefined,drips,0)
+  expect(mesh().visible).toBe(false)
+  field.dispose()
+})
+
 it('projects rain along its actual flight over the shutter time, clockwise from -Z', () => {
   const { field, draw } = setup(), rain = .12
   const first = draw(60, { rain }), next = draw(60 + 1 / 60, { rain })

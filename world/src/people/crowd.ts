@@ -11,8 +11,10 @@ import { HATS, PROPS, Props, fit, type Fit, type Prop } from './props'
 import { BONES } from './shape'
 import { Do, Person, Walkers, type Nearby, type Vehicle } from './walkers'
 import { CLOTHES, HEADS, compose, textile, type Dyed } from './wardrobe'
+import { transitFloor, transitPoses } from './metro-people'
+import type { MetroCar } from '../world/rail-network'
 
-const WALKERS = 70, RIDERS = 6
+const WALKERS = 70, RIDERS = 6, TRANSIT = 8, TOTAL = WALKERS + RIDERS + 1 + TRANSIT
 /** Beyond these distances the middle and the far version take over, metres. */
 const MID = 5.5, FAR = 26, SMALL = 22
 
@@ -28,21 +30,23 @@ export class Crowd {
   readonly group = new THREE.Group()
   readonly walkers = new Walkers(WALKERS, RIDERS)
   private figures?: Figures
-  private bikes = new Bikes(RIDERS + 1); private props = new Props(WALKERS * 3 + 4)
+  private bikes = new Bikes(RIDERS + 1); private props = new Props((WALKERS + TRANSIT) * 3 + 4)
   /** You, seen from outside; shown while `me.on` */
   readonly me = new Person(WALKERS + RIDERS)
+  private transit = Array.from({length:TRANSIT},(_,i)=>new Person(WALKERS+RIDERS+1+i))
+  private transitIds = Array<string>(TRANSIT).fill('')
   /** Which of the cast you are, -1 before that is decided; how you were last dressed; your colours */
   private chosen = -1; private dressed = ''; private mine: [shirt: number, skin: number] = [0xf2b632, 0xb07b57]
   private cast: Ready[] = []
   private gl?: THREE.WebGLRenderer
   private place?: Where; private ready = false; private turn = 0
   /** Which version each person had last, to keep it from flickering at the border */
-  private level = new Uint8Array(WALKERS + RIDERS + 1)
+  private level = new Uint8Array(TOTAL)
   /** Whose bones are in the table, by Person.life, and a frame counter */
-  private posed = new Int32Array(WALKERS + RIDERS + 1); private frame = 0
+  private posed = new Int32Array(TOTAL); private frame = 0
   private rolled = new Float64Array(RIDERS + 1)
-  private things: Thing[][] = Array.from({ length: WALKERS + RIDERS + 1 }, () => [])
-  private codes = new Float64Array((WALKERS + RIDERS + 1) * 2)
+  private things: Thing[][] = Array.from({ length: TOTAL }, () => [])
+  private codes = new Float64Array(TOTAL * 2)
   /** How many bodies, faces and ways to dress there are at once */
   private size: [number, number, number]
 
@@ -68,7 +72,7 @@ export class Crowd {
   async load(gl: THREE.WebGLRenderer) {
     this.gl = gl
     await prepareHands()
-    if (!this.figures) { this.figures = new Figures(WALKERS + RIDERS + 1, ...this.size, this.detail); this.group.add(this.figures.near, this.figures.mid, this.figures.far) }
+    if (!this.figures) { this.figures = new Figures(TOTAL, ...this.size, this.detail); this.group.add(this.figures.near, this.figures.mid, this.figures.far) }
     if (this.place) await this.enter(this.place)
   }
   /** ISO code of the country, two letters, and if known where in it: that decides who is about, what they wear and on which side they ride. Resolves when they are there. */
@@ -98,15 +102,15 @@ export class Crowd {
       await breathe()
     }
     if (mine !== this.turn) return
-    this.cast = out; this.dressed = ''; this.chosen = -1
+    this.cast = out; this.dressed = ''; this.chosen = -1; this.transitIds.fill('')
     this.walkers.left = keepsLeft(w.code)
     this.walkers.clear()
     this.bikes.group.visible = this.ready = true
   }
 
   /** Decide who somebody is when they come into the street. */
-  private dress(p: Person, doing: Do, only = -1) {
-    const w = this.walkers, rnd = () => w.rnd(), any = <T>(l: readonly T[]) => l[Math.floor(rnd() * l.length)]
+  private dress(p: Person, doing: Do, only = -1, random?:()=>number) {
+    const w = this.walkers, rnd = random ?? (() => w.rnd()), any = <T>(l: readonly T[]) => l[Math.floor(rnd() * l.length)]
     // No twins side by side: whoever is already close by hardly gets a chance, and neither does the same face.
     const chance = this.cast.map((c) => (may(c.who, doing) ? c.who.weight : 0))
     for (const q of w.people) if (q.on && q !== p) { const d = Math.hypot(q.x - p.x, q.z - p.z); if (d < 9) for (let i = 0; i < chance.length; i++) chance[i] *= i === q.body ? 0.02 : this.cast[i].head === this.cast[q.body].head ? 0.2 : 1 }
@@ -163,9 +167,26 @@ export class Crowd {
     if (who.mask) set('stole', ...(rnd() < 0.7 ? [0.82, 0.83, 0.84, 0] : [0.03, 0.03, 0.035, 0]))
   }
 
-  update(dt: number, time: number, x: number, z: number, roads: Roads, blocked: (x: number, z: number) => boolean, nearby?: Nearby, vehicles: readonly Vehicle[] = []) {
+  update(dt: number, time: number, x: number, z: number, roads: Roads, blocked: (x: number, z: number) => boolean, nearby?: Nearby, vehicles: readonly Vehicle[] = [], metro:readonly MetroCar[] = []) {
     if (!this.ready) return
     this.walkers.update(dt, x, z, roads, blocked, nearby, vehicles)
+    const cast=transitPoses(metro,x,z,this.density>0)
+    for(let i=0;i<this.transit.length;i++) {
+      const p=this.transit[i], q=cast[i]
+      if(!q) {p.on=false;this.transitIds[i]='';continue}
+      if(this.transitIds[i]!==q.id) {
+        this.transitIds[i]=q.id; p.scale=1;p.life++;p.doing=Do.Walk
+        let seed=0;for(const ch of q.id)seed=Math.imul(seed^ch.charCodeAt(0),16777619)
+        const member=(seed>>>0)%this.cast.length
+        const rnd=()=>{seed=Math.imul(seed^seed>>>15,2246822519);return (seed>>>0)/4294967296}
+        this.dress(p,Do.Walk,member,rnd);p.steps.reset(q.x,q.z,q.heading)
+      }
+      if(!p.on || Math.hypot(q.x-p.x,q.z-p.z)>3)p.steps.reset(q.x,q.z,q.heading)
+      p.on=true;p.x=q.x;p.y=q.y;p.z=q.z;p.heading=q.heading;p.speed=q.speed;p.fade=1;p.dist=Math.hypot(q.x-x,q.z-z)
+      p.vx=Math.sin(q.heading)*q.speed;p.vz=-Math.cos(q.heading)*q.speed;p.act.sit=q.seated?1:0
+      p.steps.update(dt,p.x,p.z,p.heading,p.vx,p.vz)
+      transitFloor(p.steps,p.y)
+    }
     this.draw(dt, time)
   }
 
@@ -205,13 +226,18 @@ export class Crowd {
   }
 
   /** Bones, placement and level of detail for everybody who is about. */
-  draw(dt: number, time: number) {
+  /** Rebuild instance buffers for the underground pass without street actors. */
+  transitPass(time:number) { if(this.ready)this.draw(0,time,true) }
+  restorePass(time:number) { if(this.ready)this.draw(0,time) }
+
+  draw(dt: number, time: number, transitOnly = false) {
     const f = this.figures!
     f.near.count = f.mid.count = f.far.count = 0
     this.frame++
     this.bikes.begin(); this.props.begin()
-    for (const p of this.walkers.people) if (p.on) this.show(p, time, dt)
-    for (let i = 0; i < this.walkers.riders.length; i++) {
+    if(!transitOnly) for (const p of this.walkers.people) if (p.on) this.show(p, time, dt)
+    for (const p of this.transit) if (p.on) this.show(p,time,dt)
+    if(!transitOnly) for (let i = 0; i < this.walkers.riders.length; i++) {
       const p = this.walkers.riders[i]
       if (!p.on) continue
       this.show(p, time, dt)
@@ -219,7 +245,7 @@ export class Crowd {
       if (p.fade > 0.5) this.bikes.add(p.x, p.z, p.heading, p.lean, this.rolled[i], p.act.crank, p.dist, p.tint, p.y)
     }
     const me = this.me
-    if (me.on) {
+    if (!transitOnly && me.on) {
       this.show(me, time, dt)
       this.rolled[RIDERS] += me.speed * dt
       if (me.doing === Do.Ride && me.fade > 0.5) this.bikes.add(me.x, me.z, me.heading, me.lean, this.rolled[RIDERS], me.act.crank, 0, 2, me.y)

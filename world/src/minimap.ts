@@ -1,5 +1,43 @@
-import { Cls } from './world/types'
+import { Cls, RAIL_BORE } from './world/types'
 import type { Roads } from './world/roads'
+import type { MetroStation, RailLine } from './world/types'
+import type { MetroCar } from './world/rail-network'
+
+export function drawRails(c: CanvasRenderingContext2D, lines:RailLine[], cars:MetroCar[], x:number, z:number, k:number, stations:MetroStation[]=[]) {
+  c.save()
+  c.lineJoin='round'
+  for(const buried of [true,false]) for(const line of lines) {
+    const {points:p,kind,level,service}=line
+    if(level!=='ramp' && (level==='tunnel')!==buried)continue
+    const metro=kind==='metro', width=service?2:metro?5:3.5
+    c.beginPath()
+    let drawing=false, hasSegments=false
+    for(let i=3;i<p.length;i+=3) {
+      if(level==='ramp' && ((p[i-2]+p[i+1])*.5<RAIL_BORE)!==buried) { drawing=false; continue }
+      if(!drawing)c.moveTo((p[i-3]-x)*k,(p[i-1]-z)*k)
+      c.lineTo((p[i]-x)*k,(p[i+2]-z)*k)
+      drawing=hasSegments=true
+    }
+    if(!hasSegments)continue
+    c.setLineDash(buried?[9,7]:[])
+    c.lineCap=buried?'butt':'round'
+    c.strokeStyle=level==='bridge'?'#392650':'#fff9ed';c.lineWidth=width+2.6;c.stroke()
+    c.strokeStyle=metro?(buried?'#8256af':'#762aa1'):kind==='tram'?'#13766d':'#404b51'
+    c.lineWidth=width;c.stroke()
+    if(!metro && !buried && !service) { c.setLineDash([5,6]);c.lineWidth=1.6;c.strokeStyle='#fff9ed';c.stroke() }
+  }
+  c.setLineDash([])
+  for(const s of stations) {
+    c.beginPath();c.arc((s.x-x)*k,(s.z-z)*k,10,0,Math.PI*2)
+    c.fillStyle='#fffef9';c.fill();c.strokeStyle='#692092';c.lineWidth=4;c.stroke()
+  }
+  for(const car of cars)if(car.cab==='front') {
+    c.save();c.translate((car.x-x)*k,(car.z-z)*k);c.rotate(car.heading)
+    c.beginPath();c.moveTo(0,-12);c.lineTo(7,6);c.lineTo(0,3);c.lineTo(-7,6);c.closePath()
+    c.strokeStyle='#ffffff';c.lineWidth=3;c.stroke();c.fillStyle=car.y< -1?'#613d86':'#d11c6d';c.fill();c.restore()
+  }
+  c.restore()
+}
 
 const INK: Partial<Record<Cls, [string, number]>> = {
   [Cls.Motorway]: ['#c98a5a', 9], [Cls.Trunk]: ['#d3a06c', 8], [Cls.Primary]: ['#e2bd7f', 7.5], [Cls.Secondary]: ['#efd9a0', 7],
@@ -7,7 +45,7 @@ const INK: Partial<Record<Cls, [string, number]>> = {
 }
 
 /** Heading-up street map with the ground already covered. */
-export function drawMap(c: CanvasRenderingContext2D, roads: Roads, x: number, z: number, heading: number, trail: number[], radius: number) {
+export function drawMap(c: CanvasRenderingContext2D, roads: Roads, x: number, z: number, heading: number, trail: number[], radius: number, rail?:{lines:RailLine[]; cars:MetroCar[]; stations:MetroStation[]}) {
   const W = c.canvas.width, k = W / 2 / radius
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.fillStyle = '#d9d6c8'
@@ -31,6 +69,7 @@ export function drawMap(c: CanvasRenderingContext2D, roads: Roads, x: number, z:
     e[1].lineTo((s.bx - x) * k, (s.bz - z) * k)
   }
   for (const [col, [w, p]] of [...by].sort((a, b) => a[1][0] - b[1][0])) { c.strokeStyle = col; c.lineWidth = Math.max(2, w * k * 1.1); c.stroke(p) }
+  if(rail) drawRails(c,rail.lines,rail.cars,x,z,k,rail.stations)
   if (trail.length > 2) {
     c.strokeStyle = '#1b4588'; c.lineWidth = 6; c.lineJoin = 'round'
     c.beginPath()

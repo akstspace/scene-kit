@@ -20,6 +20,7 @@ import {
   reverseRing, rgb, ringArea, segDist, shade, type RGB, type Ring, SQUARES
 } from './shapes'
 import { marksOn } from './landmarks'
+import { clipRailTile, railWorks, stationSites } from './rail-works'
 import { Cls, type Atlas, type ChunkData, type DetailData, type Sign, type SmallWork, type Wet } from './types'
 
 type Props = Record<string, string | number | boolean | undefined>
@@ -57,7 +58,7 @@ export const hash = (a: number, b = 0, c = 0) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
-export function parseTile(buf: ArrayBuffer, tx: number, ty: number): ParsedTile {
+export function parseTile(buf: ArrayBuffer, tx: number, ty: number, unit: number): ParsedTile {
   const vt = new VectorTile(new PbfReader(new Uint8Array(buf)))
   const t: ParsedTile = { tx, ty, buildings: [], cover: [], use: [], water: [], bridges: [], plazas: [], roads: [], rails: [], names: [], streams: [], pois: [], marks: [], quiet: [], grain: 0 }
   const marks = marksOn(tx, ty, EXT)
@@ -101,14 +102,19 @@ export function parseTile(buf: ArrayBuffer, tx: number, ty: number): ParsedTile 
   each('landuse', (type, g, p) => { if (type === 3) polys(g, p, t.use) })
   each('water', (type, g, p) => { if (type === 3 && p.brunnel !== 'tunnel') polys(g, p, t.water) })
   each('waterway', (type, g, p) => { if (type === 2 && p.brunnel !== 'tunnel') lines(g, p, t.streams) })
+  const railSource: { pts: number[]; p: Props }[] = []
   each('transportation', (type, g, p) => {
     if (type === 3) polys(g, p, p.class === 'bridge' ? t.bridges : t.plazas)
-    else if (type === 2 && p.brunnel !== 'tunnel' && !String(p.class).includes('construction')) {
+    else if (type === 2 && !String(p.class).includes('construction')) {
       const c = p.class
-      if (c === 'rail' || c === 'transit') { if (p.subclass !== 'subway') lines(g, p, t.rails) }
-      else if (c !== 'ferry' && c !== 'aerialway') lines(g, p, t.roads)
+      if (c === 'rail' || c === 'transit') {
+        if (p.subclass !== 'construction' && p.subclass !== 'disused') {
+          for (const r of g) if (r.length >= 2) railSource.push({ pts: flat(r, false), p })
+        }
+      } else if (p.brunnel !== 'tunnel' && c !== 'ferry' && c !== 'aerialway') lines(g, p, t.roads)
     }
   })
+  t.rails = clipRailTile(railSource, EXT, unit).map(r => ({ ...r, box: boxOf(r.pts) }))
   each('transportation_name', (type, g, p) => { if (type === 2 && p.name) lines(g, p, t.names) })
   each('poi', (type, g, p) => { if (type === 1) for (const r of g) for (const q of r) t.pois.push({ x: q.x, y: q.y, p }) })
   // Four times the angle makes streets that cross at right angles count as the same direction.
@@ -279,7 +285,12 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
   }
 
   /* --- buildings --- */
-  const mine = t.buildings.filter((b) => b.home === sx + 4 * sy)
+  const stationContext = stationSites(t.rails, t.pois, M, size, 45)
+  const stations = stationContext.filter(s=>s.x>=0 && s.z>=0 && s.x<size && s.z<size)
+  // Replace only the generic mapped shell containing an elevated station.
+  // A station underground can share its footprint with an unrelated building.
+  const mine = t.buildings.filter(b => b.home === sx + 4 * sy && !stationContext.some(s => s.y>0 &&
+    inPoly(b.rings, X0+s.x/unit, Y0+s.z/unit) && Math.abs(ringArea(b.rings[0]))*unit*unit > 420))
   const size2 = (b: Poly) => Math.abs(ringArea(b.rings[0]))
   /** Outlines and parts often share walls. Drop near-duplicates, nudge contained parts out so walls never coincide. */
   const nested = (b: Poly) => {
@@ -730,34 +741,6 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
     if (cls <= Cls.Trunk) for (const s of [1, -1]) dashes(c.pts, c.start, 8, 0, 0.14, s * (width / 2 - (w.low ? 0.55 : 0.4)), 2, to)
   }
 
-  /* rails */
-  for (const r of t.rails) {
-    if (!inChunk(r.box)) continue
-    const street = r.p.subclass === 'tram' || r.p.class === 'transit'
-    for (const c of clipLine(r.pts, X0, Y0, X1, Y1)) {
-      const p = M(c.pts)
-      if (!street) {
-        road.ribbon(p, 3.4, rgb(0x857d73), Kind.Ballast, false)
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]), ux = (p[i + 2] - p[i]) / l, uz = (p[i + 3] - p[i + 1]) / l
-          for (let s = 0.3; s < l; s += 0.75) {
-            const x = p[i] + ux * s, z = p[i + 1] + uz * s
-            marks.quad(x + uz * 1.25, z - ux * 1.25, x - uz * 1.25, z + ux * 1.25, 0.24, rgb(0x4f4841), Kind.Plain)
-          }
-        }
-      }
-      for (const o of [0.72, -0.72]) for (let i = 0; i + 3 < p.length; i += 2) {
-        const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, nx = (-(p[i + 3] - p[i + 1]) / l) * o, nz = ((p[i + 2] - p[i]) / l) * o
-        // Where a tram runs in the carriageway its rails lie as low as that.
-        const m = Math.max(1, street ? Math.ceil(l / 4) : 1)
-        for (let q = 0; q < m; q++) {
-          const a = q / m, b = (q + 1) / m, dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], down = street && hollow.has(p[i] + dx * (a + b) / 2 + nx, p[i + 1] + dz * (a + b) / 2 + nz)
-          ;(down ? lowMarks : marks).quad(p[i] + dx * a + nx, p[i + 1] + dz * a + nz, p[i] + dx * b + nx, p[i + 1] + dz * b + nz, 0.07, rgb(0x9aa0a4), Kind.Plain)
-        }
-      }
-    }
-  }
-
   /* --- bridge edges: a deck skirt over the water and a railing on top --- */
   const RAIL = rgb(0x2f4038)
   const shore = shoreStyle(iso), spans: Edge[] = []
@@ -796,6 +779,14 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
   cells.flat(walk, soft); cells.flat(road, soft); cells.flat(low, () => Cell.Low)
   for (const r of t.marks) { const q = clipRing(r, X0 - 40, Y0 - 40, X1 + 40, Y1 + 40); if (q.length >= 6) solidRings.push([M(q)]) }
   for (const r of solidRings) cells.poly(r, Cell.Solid)
+  const rail = railWorks(t.rails, M, size, road, marks, lowMarks, hollow, cells, (x,z) => {
+    if (nearJunction(x,z,5) || (cellAt(x,z) & 7) === Cell.Solid) return false
+    for (const s of grid.near(x,z,12)) if (s.cls <= Cls.Service) {
+      const d = segDist(x,z,s.ax,s.az,s.bx,s.bz).d
+      if (Math.abs(d - s.w / 4) < 1.65) return false
+    }
+    return true
+  }, stationContext)
 
   /* --- walled plots where the map leaves a street without anything beside it --- */
   const known = [...t.cover.filter((c) => c.p.class !== 'grass' || OPEN.has(String(c.p.subclass))), ...t.use.filter((u) => OPEN.has(String(u.p.class)))].filter((p) => inChunk(p.box, PAD))
@@ -952,7 +943,7 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
 
   return {
     size, apron: apron.done(), cover: cover.done(), water: water.done(), walk: walk.done(), road: road.done(), marks: marks.done(), low: low.done(), lowMarks: lowMarks.done(), kerbs: kerbs.done(), litter: ground,
-    misc: misc.solid(), buildings: fac.facades(), small: work, walls: new Float32Array(sight), buildingCount: mine.length,
+    ...rail, stations, misc: misc.solid(), buildings: fac.facades(), small: work, walls: new Float32Array(sight), buildingCount: mine.length,
     placed: [...placed, ...things.done(), ...maybe.done(true)],
     quay: buildShore(edgeList, { seed: hash(t.tx * 4 + sx, t.ty * 4 + sy), natural: false, inWater, covered, spans, ...shore }),
     bank: buildShore(bankList, { seed: hash(t.tx * 4 + sx, t.ty * 4 + sy, 2), natural: true, inWater, covered, ...shore }),

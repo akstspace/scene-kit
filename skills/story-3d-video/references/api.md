@@ -84,7 +84,7 @@ Set these options on the film or shot. Each shot overrides only the settings it 
 
 | Option | Effect |
 | --- | --- |
-| `vehicleSound` | Off by default. `true` or a gain from 0 to 1 enables stereo sound for vehicles and boats, including horns and bells. `false` or `0` mutes them all. |
+| `vehicleSound` | Off by default. `true` or a gain from 0 to 1 enables stereo sound for vehicles, boats and mapped metro trains, including road horns and bells. `false` or `0` mutes them all. |
 | `trafficHorns` | Automatic road horns only. Defaults to `true` when vehicle sound is on. Adjust the gain from 0 to 1. Use `false` or `0` to disable. Drivers can sound a warning when braking hard behind traffic or waiting in a queue, with cooldowns per driver and across the street. |
 
 - `S.put('sedan', 0, 0, {vehicleSound:.6})` scales that vehicle and its horn within the mix. Change it later with `car.vehicleSound = .3`. The default is 1. Use `false` or `0` for a silent placement.
@@ -136,6 +136,14 @@ The renderer starts with the base values in [effects.json](../../../kit/effects.
 For a local recording with measured silent padding, `trim: [.08, .42]` removes .08 s from the start and .42 s from the end without editing the file. The mix, jaw, lip shape, caption and next cue all use that same excerpt. Use `pause` for the extra gap after the excerpt and `wait` for a gap before a line. Keep breathing room around words. See [dialogue checks](dialogue-checks.md).
 
 By default the street geometry is held for each take. For long travelling shots that need new scenery, set `lockScene: false` on the shot and check for visible detail changes. Crowd clearance runs during pre-roll. Set `clearCrowd: false` on the film to leave the opening crowd alone. `traffic: 0` removes moving traffic; parked cars remain.
+
+### Mapped metro
+
+Metro trains run automatically on eligible mapped tracks. Use `metro:false` on the film or shot to disable trains while keeping the infrastructure, or `metroSeed:17` to vary the departure times. Keep the same seed, loaded map and continuous `startTime` for a matched train pass over multiple cuts. At matched stations the train brakes, opens its platform-side doors, dwells and departs. Train motion is independent of the road `traffic` setting.
+
+Elevated metro lines, surface rail, tram tracks, underground metro lines, station dots and train markers appear on the explorer's minimap. Choose **Metro view** (or press **M**) near a station or tunnel to switch to a platform or maintenance-ledge view. Press **M** again to return to the street. For a filmed tunnel angle, place the film's camera inside the mapped bore with `S.shoot` using world coordinates `{x,y,z}`. The tunnel view uses local lamps, train headlights, damp concrete and portal runoff; it excludes outdoor precipitation. An exposed carriage can retain some surface wetness after entering cover. Use `quality:'high'` for atmospheric headlamp scattering.
+
+Track alignments, station locations and names depend on the input map. Piers, station architecture, tunnel depths, train liveries and schedules are procedural estimates. Gaps or conflicting elevation tags can interrupt routes, especially at approaches that cross tile boundaries. In explorer mode, a streamed-in track extension generally preserves the timetable on the shared section; an entirely unloaded line starts fresh. Conventional rail and trams are shown as infrastructure; only metro stock runs automatically. Audio uses the separate open-air and tunnel sounds when `vehicleSound` is on.
 
 Outdoor exposure follows solar elevation: 1.16 in daylight (6° or higher), .62 at blue hour (−5°), .5 at night (−18° or lower), with smooth transitions. A fixed hour holds that gain across camera changes. Set `exposure:'auto'` to meter the opening frame, or use a positive number to lock the gain even when the clock moves. `2` adds one stop relative to 1, `.5` removes one. A shot can override the film's gain. `aperture: 2.8` on the film or `S.aperture = 2.8` in a frame selects f/2.8; zero disables lens blur. `S.focus` is depth in metres along the camera axis and defaults to the aim point. `S.focusAt` measures this depth for off-centre subjects and interpolates in reciprocal metres. Delete `S.focus` to resume focusing on the aim point. Map loading runs on a separate clock before the fixed rehearsal and pre-roll.
 

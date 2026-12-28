@@ -15,6 +15,7 @@ import { loadRooms } from './textures/openings'
 import { loadCountry } from './textures/pack'
 import { loadSurfaces } from './textures/surfaces'
 import { World } from './world/world'
+import { STEP } from './world/kerbs'
 import { loadDecals } from './world/decals'
 import { Fauna } from './world/fauna'
 import { LampLights } from './world/lamps'
@@ -95,12 +96,42 @@ renderer.domElement.addEventListener('webglcontextrestored',staticShadows.reset)
 const pipeline = new Pipeline(renderer, film, studio), lamps = new LampLights()
 const road = renderCache(() => new RoadEffects())
 scene.add(road.group)
+const railLights = renderCache(() => Array.from({length:4},()=>{
+  const light=new THREE.PointLight(0xffe6c6,0,20,2)
+  light.visible=false
+  return light
+}))
+scene.add(...railLights)
+const railFill = renderCache(() => new THREE.HemisphereLight(0xbcc9cb, 0x726960, .38))
+railFill.visible=false
+scene.add(railFill)
+const railLook = { yaw: 0, pitch: 0 }
+let railView: {x:number;y:number;z:number;heading:number;pitch:number} | undefined
 let mirror: Mirror | null = null, roadMirror: Mirror | null = null
 let waterX = Infinity, waterZ = Infinity
 const receivers = new Set<PlanarSurface>()
 let autoProbe = new AutoProbe()
 type Weather = Parameters<Precipitation['update']>[2] & { snowCover: number; wetness: number }
 let weather: Weather | undefined, precipitation: Precipitation | undefined
+function setWeather(state: Weather) {
+  weather = state
+  env.uWetness.value = state.wetness
+  env.uWind.value = state.wind
+  env.uWindDirection.value = state.windDirection
+  env.uGusts.value = state.gusts
+  env.uRain.value = state.rain
+  env.uHail.value = state.hail
+  env.uSnowCover.value = state.snowCover
+}
+function explorerWeather(key: string) {
+  const rain = key === 'rain' ? .73 : 0, snow = key === 'snow' ? .56 : 0
+  const wetness = rain ? .91 : snow ? .16 : 0
+  setWeather({rain,snow,hail:0,wetness,snowCover:snow,wind:rain ? .7 : .36,windDirection:70,gusts:.21,seed:31,groundY:-STEP})
+  const effects = {overcast:rain ? .76 : snow ? .83 : 0,fogDensity:rain ? .0017 : snow ? .0013 : .0005}
+  sky.setShadowSoftness(configureEffects(effects,false,wetness))
+  sky.direct(effects)
+  waterLook.rain.value=rain
+}
 let umbrella: Awaited<ReturnType<typeof makeUmbrella>> | undefined
 let shotLight: LocationLight | undefined
 const probePoint = new THREE.Vector3()
@@ -258,6 +289,7 @@ async function enter(p: LatLon) {
   if (film) world.unlockScene()
   shotLight = undefined
   origin = p
+  railView = undefined
   sky.set(p.lat, hour, indoor)
   const w = world
   roamer = new Roamer((x, z) => !studio && (w.solid(x, z) || traffic.hits(x, z)), others)
@@ -389,6 +421,11 @@ $('close').addEventListener('click', play)
 $('open').addEventListener('click', () => { controls.release(); if (document.pointerLockElement) document.exitPointerLock(); $('close').hidden = !landed; $('panel').classList.remove('away'); document.body.classList.remove('playing'); $('where').focus() })
 document.querySelectorAll<HTMLElement>('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode as Mode)))
 $<HTMLInputElement>('hour').addEventListener('input', (e) => { setHour(Number((e.target as HTMLInputElement).value)); store.set('hour', String(hour)) })
+$<HTMLSelectElement>('weather').addEventListener('change',e=>{
+  if(film)return
+  const key=(e.target as HTMLSelectElement).value
+  explorerWeather(key);store.set('weather',key)
+})
 $<HTMLInputElement>('bob').addEventListener('change', (e) => { bob = (e.target as HTMLInputElement).checked; store.set('bob', bob ? '1' : '0') })
 $<HTMLInputElement>('target').addEventListener('input', (e) => { pace = Number((e.target as HTMLInputElement).value) })
 
@@ -407,12 +444,41 @@ const controls = new Controls($('view'), $('stick'), {
     if (k === 'v') setView(view === 'first' ? 'third' : 'first')
     else if (k === 'h') document.body.classList.toggle('bare')
     else if (k === '1' || k === '2') setMode(k === '1' ? 'run' : 'ride')
+    else if (k === 'm') toggleRailView()
     else return false
     return true
   },
 })
+$('rail-view').addEventListener('click',()=>{toggleRailView();$('rail-view').blur()})
+
+function railViewNear() {
+  if (!world || !roamer || film) return undefined
+  world.metro.prepare()
+  const {x,z}=roamer
+  const sites=world.metro.stations.map(s=>({s,d:Math.hypot(s.x-x,s.z-z)})).sort((a,b)=>a.d-b.d)
+  const site=sites[0]?.d<140 ? sites[0].s : undefined
+  const at=site?.y !== undefined && site.y < 0 ? world.metro.track(site.x,site.z,true,35) : world.metro.track(x,z,true,70)
+  if(site && site.y>=0) {
+    const h=site.heading, side=(site.half+2.85)
+    return {x:site.x+Math.cos(h)*side+Math.sin(h)*24,z:site.z+Math.sin(h)*side-Math.cos(h)*24,
+      y:site.y+2.62,heading:h+Math.PI-.09,pitch:.015}
+  }
+  if(at) {
+    return {x:at.x+Math.cos(at.heading)*2.12,z:at.z+Math.sin(at.heading)*2.12,
+      y:at.y+1.93,heading:at.heading-.07,pitch:.015}
+  }
+  return undefined
+}
+/** A stationary viewing point, without placing the walker on an active line. */
+function toggleRailView() {
+  if (!world || !roamer || film) return
+  if (railView) { railView=undefined; return }
+  railView=railViewNear()
+  if (!railView) { note('No metro platform or tunnel nearby.',3); return }
+  railLook.yaw=railLook.pitch=0
+}
 $('view').addEventListener('wheel', (e) => {
-  if (view !== 'third' || !playing_()) return
+  if (railView || view !== 'third' || !playing_()) return
   e.preventDefault()
   store.set('back', chase.zoom(Math.exp(e.deltaY * 0.0012)).toFixed(1))
 }, { passive: false })
@@ -464,6 +530,7 @@ function drive(dt: number): { pose: Pose; distance: number } {
     }
     if (!landed) return { pose: { ...still, ...o }, distance: 0 }
   }
+  if (railView) return {pose:{x:roamer.x,z:roamer.z,heading:roamer.heading,speed:0},distance:roamer.distance}
   const go = controls.go, was = roamer.heading
   if (mode === 'run' && view === 'third') {
     // Seen from behind you walk where the stick points on the screen, and turn to face that way.
@@ -526,7 +593,12 @@ function tick(ms: number, draw = true, filmTime?: number) {
     chase.update(dt, camera, { x: pose.x, z: pose.z, heading: pose.heading, speed: pose.speed, ground, ride }, look.pitch, look.idle, jolt, world)
     crowd.self(dt, { x: pose.x, z: pose.z, y: ground, heading: pose.heading, speed: roamer?.back ? -pose.speed : pose.speed, ride, crank: cyclist.crank, lean: ride ? Math.max(-0.45, Math.min(0.45, (yawRate * pose.speed) / 9.81)) : 0, fade: chase.inside ? 0 : 1 })
   }
-  const facing = view === 'first' ? pose.heading - look.yaw : chase.yaw
+  if (railView) {
+    const dx=railView.x-pose.x, dz=railView.z-pose.z, c=Math.cos(pose.heading),s=Math.sin(pose.heading)
+    camera.position.set(dx*c+dz*s,railView.y-ground,dz*c-dx*s)
+    camera.rotation.set(railView.pitch+railLook.pitch,pose.heading-railView.heading+railLook.yaw,0,'YXZ')
+  }
+  const facing = railView ? railView.heading-railLook.yaw : view === 'first' ? pose.heading - look.yaw : chase.yaw
 
   env.uTime.value = filmTime ?? now
   if (umbrella && weather) umbrella.update(env.uTime.value, weather, draw)
@@ -537,8 +609,9 @@ function tick(ms: number, draw = true, filmTime?: number) {
     const e = camera.matrixWorld.elements
     w.eye.x = e[12]; w.eye.y = e[13]; w.eye.z = e[14]
     if (!studio) w.update(pose.x, pose.z, film ? (mapTime += dt) : now, fx * k, fz * k, facing)
-    crowd.update(dt, filmTime ?? now, pose.x, pose.z, w.roads, w.solid, (x, z, r) => w.copies.bulky(x, z, r, true), traffic.cars)
     const clock = filmTime ?? now
+    if (!studio) w.metro.update(clock,w.eye.x,w.eye.z,tier.range)
+    crowd.update(dt, clock, pose.x, pose.z, w.roads, w.solid, (x, z, r) => w.copies.bulky(x, z, r, true), traffic.cars, studio?[]:w.metro.cars)
     if (!studio) traffic.update(dt, clock, pose.x, pose.z, w.roads, (...a) => w.copies.near(...a), about(pose), (...a) => w.sight.hidesAt(...a), !landed, w.solid, (x, z, r) => w.copies.bulky(x, z, r))
     fauna.update(dt, clock, pose.x, pose.z, w.roads, (x, z) => w.cellAt(x, z), (x, z, r) => w.copies.bulky(x, z, r), traffic.cars, [...crowd.walkers.people, ...crowd.walkers.riders])
     if (!studio) {
@@ -547,6 +620,8 @@ function tick(ms: number, draw = true, filmTime?: number) {
     lamps.update(dt, clock, sky.night, pose.x + Math.sin(facing) * 6, pose.z - Math.cos(facing) * 6,
       (x, z, r) => studio ? [] : w.lampsNear(x, z, r))
   }
+  const railUnder = world && !studio && world.eye.y < -1.5 ? world.metro.track(world.eye.x,world.eye.z,true,3.05,world.eye.y) : undefined
+  const underground = !!railUnder
   // Select local water properties on simulation ticks, including skipped
   // frames. Only the GPU wave and mirror passes depend on drawing a frame.
   const wet = !studio && world ? world.waterNear(pose.x, pose.z, 170) : null
@@ -566,6 +641,11 @@ function tick(ms: number, draw = true, filmTime?: number) {
     // Keep the same subject across skipped film frames without rendering a cube.
     autoProbe.update(renderer, scene, camera, filmTime ?? now, reflection, film, !indoor, false)
   }
+  const hidden: THREE.Object3D[]=[]
+  const hide=(o:THREE.Object3D)=>{if(o.visible){o.visible=false;hidden.push(o)}}
+  const fogDensity=lighting.uFogDensity.value
+  const outsideRain=env.uRain.value, outsideWetness=env.uWetness.value, outsideSnow=env.uSnowCover.value
+  const outsideFill=scene.environmentIntensity
   if (draw) try {
     Mirror.beginFrame()
     // Newly built props can allocate more cells after the initial images
@@ -573,8 +653,31 @@ function tick(ms: number, draw = true, filmTime?: number) {
     if (film) flushSheet()
     renderer.info.reset()
     world?.culling.reset()
+    if (world && !studio) {
+      const spots=renderCache(()=>world!.drawRail(underground))
+      renderCache(()=>world!.metro.draw(underground,outsideWetness,outsideRain,outsideSnow))
+      railLights.forEach((lamp,i)=>{
+        lamp.visible=!!spots[i]
+        if(spots[i]) {
+          lamp.position.copy(spots[i]);lamp.intensity=underground?10:19;lamp.distance=underground?29:20
+          lamp.color.setHex(underground?0xfff0db:0xffe6c6)
+        }
+      })
+    }
+    if (underground && world) {
+      railFill.visible=true
+      crowd.transitPass(env.uTime.value)
+      for (const o of [sky.dome,sky.sun,lamps.group,player,traffic.group,fauna.group,afloat.group]) hide(o)
+      if(grass)hide(grass.mesh)
+      for (const o of world.group.children) if(o!==world.tunnels && o!==world.metro.group) hide(o)
+      if(umbrella) { const rig=camera.getObjectByName('Hem, rivulets and spray'); if(rig)hide(rig) }
+      lighting.uFogDensity.value=.0018
+      env.uRain.value=0
+      env.uWetness.value=outsideWetness*.16
+      env.uSnowCover.value=0
+    }
     road.update(scene, camera, sky.night, env.uWetness.value, studio || !world ? () => 0 : world.level,
-      tier.shafts ? 4 : quality === 'medium' ? 2 : 0, !indoor)
+       tier.shafts ? 4 : quality === 'medium' ? 2 : 0, !indoor && !underground, world?.metro.headlights)
     // The local reflection cube can see the canal too. Generate the current
     // surface before the first capture, even immediately after a camera cut.
     if (wet) stir(renderer)
@@ -590,17 +693,18 @@ function tick(ms: number, draw = true, filmTime?: number) {
     renderer.shadowMap.autoUpdate = false
     if (film || swing || quality === 'ultra' || ++shadeAge >= 2) { renderer.shadowMap.needsUpdate = true; shadeAge = 0; shadeFacing = facing; shadeX = pose.x; shadeZ = pose.z }
     renderCache(() => sky.bake(renderer))
+    if(underground)scene.environmentIntensity=.22
     // Fit the atlas to the shot *before* capturing the local environment.
     // Reuse only static sets with the same lens, pose, light and depth inputs.
     if (studio && renderer.shadowMap.enabled && renderer.shadowMap.type === THREE.PCFShadowMap) {
       renderer.shadowMap.needsUpdate = !staticShadows.canReuse(scene,camera,sky.sun)
     } else staticShadows.reset()
-    const wetRoad = !studio && world && env.uWetness.value > 0 && quality !== 'low'
+    const wetRoad = !underground && !studio && world && env.uWetness.value > 0 && quality !== 'low'
     if (roadAir.uShadowN.value) renderer.shadowMap.needsUpdate = true
     if (film && (probe || reflection > 0 || receivers.size || wetRoad || (wet && tier.mirror))) {
       renderCache(() => prepareSunAtlas(renderer, scene, camera, sky.sun, road.lamps))
     }
-    autoProbe.update(renderer, scene, camera, filmTime ?? now, reflection, film, !indoor)
+    autoProbe.update(renderer, scene, camera, filmTime ?? now, reflection, film, !indoor && !underground)
     if (probe) probe.update(renderer, scene, camera, probePoint, probeStrength, probeSubject)
     for (const plane of receivers) plane.update(renderer, scene, camera)
     if (wet && tier.mirror) {
@@ -613,11 +717,15 @@ function tick(ms: number, draw = true, filmTime?: number) {
     } else if (roadMirror) { roadMirror.dispose(); roadMirror = null }
     // Keep falling particles out of the depth, shadow and reflection passes.
     let drops: Precipitation | undefined
-    if (!indoor && weather && (weather.rain || weather.snow || weather.hail || road.contacts.length)) {
-      const state = weather
+    const drips=world?.railDrips
+    const dripRate=Math.min(1,outsideRain+.25*outsideWetness)
+    const hasDrips=!!drips?.length && dripRate>0
+    if (!indoor && weather && (hasDrips || !underground && (weather.rain || weather.snow || weather.hail || road.contacts.length))) {
+      const state = underground ? {...weather,rain:0,snow:0,hail:0} : weather
       drops = renderCache(() => {
         const field = precipitation ??= new Precipitation(new THREE.Scene())
-        field.update(camera, env.uTime.value, state, road.contacts)
+        const w=world
+        field.update(camera, env.uTime.value, state, road.contacts, underground ? undefined : w?.metro.shelter(w.eye.x,w.eye.z,32), drips, dripRate)
         return field
       })
     }
@@ -626,6 +734,12 @@ function tick(ms: number, draw = true, filmTime?: number) {
     staticShadows.reset()
     throw error
   } finally {
+    if(underground && world) crowd.restorePass(env.uTime.value)
+    for (const o of hidden) o.visible=true
+    lighting.uFogDensity.value=fogDensity
+    env.uRain.value=outsideRain;env.uWetness.value=outsideWetness;env.uSnowCover.value=outsideSnow
+    railFill.visible=false
+    if(underground)scene.environmentIntensity=outsideFill
     precipitation?.hide()
     // Three skips onAfterRender if a render or a material callback throws.
     if (film) world?.culling.restore()
@@ -661,9 +775,15 @@ function steer() {
   const d = controls.turn()
   if (!d.x && !d.y) return
   const k = (camera.fov * Math.PI) / 180 / innerHeight * (controls.locked ? 0.9 : 1)
-  look.idle = 0
-  look.pitch = Math.max(-1.25, Math.min(1.2, look.pitch + (controls.locked ? -d.y : d.y) * k))
+  const pitch = (controls.locked ? -d.y : d.y) * k
   const by = (controls.locked ? d.x : -d.x) * k
+  if (railView) {
+    railLook.pitch = THREE.MathUtils.clamp(railLook.pitch + pitch, -1.25, 1.2)
+    railLook.yaw = wrapPi(railLook.yaw - by)
+    return
+  }
+  look.idle = 0
+  look.pitch = Math.max(-1.25, Math.min(1.2, look.pitch + pitch))
   if (view === 'third') chase.yaw = wrapPi(chase.yaw + by)
   else if (mode === 'run' && roamer) roamer.heading = wrapPi(roamer.heading + by)
   else look.yaw = Math.max(-2.7, Math.min(2.7, look.yaw - by))
@@ -689,7 +809,12 @@ function hud(ms: number, pose: Pose, distance: number) {
     const n = trail.length
     if (pose.speed > 0.2 && (!n || Math.hypot(trail[n - 2] - pose.x, trail[n - 1] - pose.z) > 4)) trail.push(pose.x, pose.z)
     if (trail.length > 4000) trail.splice(0, 800)
-    drawMap($<HTMLCanvasElement>('map').getContext('2d')!, world.roads, pose.x, pose.z, pose.heading, trail, mode === 'ride' ? 210 : 140)
+    const map=railView ?? pose, radius=mode==='ride'?210:140, metro=world.metro
+    const lines=metro.near(map.x,map.z,radius*1.1)
+    const heading=railView ? railView.heading-railLook.yaw : pose.heading
+    drawMap($<HTMLCanvasElement>('map').getContext('2d')!,world.roads,map.x,map.z,heading,railView?[]:trail,radius,{lines,cars:metro.cars,stations:metro.stations})
+    $('rail-view').hidden=!railView && !railViewNear()
+    $('rail-view').textContent=railView?'Back to street':'Metro view'
   }
   if (ms - shown.t < 220) return
   shown.t = ms
@@ -737,6 +862,12 @@ function hud(ms: number, pose: Pose, distance: number) {
   $<HTMLInputElement>('hour').value = String(hour)
   $<HTMLInputElement>('bob').checked = bob
   setHour(hour)
+  if (!film) {
+    const saved=store.get('weather')
+    const key=saved==='rain' || saved==='snow' ? saved : 'clear'
+    $<HTMLSelectElement>('weather').value=key
+    explorerWeather(key)
+  }
   setView(view)
   void document.fonts?.load('600 20px Overpass')
   $<HTMLSelectElement>('quality').value = asked
@@ -813,16 +944,8 @@ function hud(ms: number, pose: Pose, distance: number) {
       else { umbrella?.dispose(); umbrella = undefined }
     },
     lens(focus: number, aperture: number) { pipeline.focus = focus; pipeline.aperture = aperture },
-    weather(state: Weather) {
-      weather = state
-      env.uWetness.value = state.wetness
-      env.uWind.value = state.wind
-      env.uWindDirection.value = state.windDirection
-      env.uGusts.value = state.gusts
-      env.uRain.value = state.rain
-      env.uHail.value = state.hail
-      env.uSnowCover.value = state.snowCover
-    },
+    metro(enabled: boolean, seed: number) { if(world) {world.metro.enabled=enabled;world.metro.seed=seed>>>0} },
+    weather: setWeather,
     waveOffset(x:number,z:number,time:number) { return waveOffset(x,z,time,studio ? .4 : waterLook.rough.value) },
     resetExposure(gain?: number | 'auto') { pipeline.resetExposure(gain) },
     waves: configureWaves,

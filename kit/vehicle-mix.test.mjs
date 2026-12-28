@@ -42,6 +42,7 @@ test('the bundled vehicle bank decodes for every model and signal without local 
   const catalog = JSON.parse(readFileSync(new URL('./library/index.json', import.meta.url)))
   const models = catalog.filter(q => q.kind === 'vehicle' || q.kind === 'boat').map(q => q.id)
   const ids = new Set(models.flatMap(id => [`drive-${id}`, `horn-${hornClass(id)}`]))
+  ids.add('drive-metro-open'); ids.add('drive-metro-tunnel')
   const bank = openSfxLibrary(RATE, {}, bundled)
   const rows = bank.listSfx()
   assert.deepEqual(new Set(rows.map(q => q.id)), ids)

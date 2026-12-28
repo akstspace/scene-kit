@@ -17,18 +17,22 @@ import { land } from './land'
 import * as mat from './materials'
 import { env } from './materials'
 import { Roads } from './roads'
+import { Metro } from './metro'
+import { metroStation } from '../meshes/metro-station'
+import { tunnelWorks } from './rail-works'
+import type { Drip } from '../effects/precipitation'
 import { CELLS, Cell, SQUARES, poolDistanceSq } from './shapes'
 import type { ShoreData } from './shore'
 import { Sight, reach, type Walls } from './sight'
 import { FilmVisibility } from './visibility'
-import type { Atlas, ChunkData, DetailData, FacadePart, Facades, Flat, Placed, Req, Res, Sign, SmallWork, Solid, Wet } from './types'
+import { RAIL_BORE, type Atlas, type ChunkData, type DetailData, type FacadePart, type Facades, type Flat, type MetroStation, type Placed, type RailLine, type Req, type Res, type Sign, type SmallWork, type Solid, type Wet } from './types'
 import { upkeepAt } from './upkeep'
 import { LEVEL, lap, quay, water } from './water'
 import { swellGrid } from './swell'
 import OsmWorker from './worker?worker&inline'
 
 /** Ground layers are painted back to front without depth testing, so flat surfaces can never flicker. */
-const enum Order { Base = 0, Apron, Cover, Mask, Below, Lap, Walk, Road, Marks, Cut, Low, LowMarks, Crossing, Depth, Quay, Solid = 20 }
+const enum Order { Base = 0, Apron, Cover, Mask, Below, Lap, Walk, Road, Marks, Cut, Low, LowMarks, Crossing, RailCut, Depth, Quay, Solid = 20 }
 
 interface Chunk { id: string; cx: number; cy: number; x: number; z: number; state: 'loading' | 'ready' | 'failed'; group?: THREE.Group; rise?: THREE.Object3D; /** Small work on the buildings by square; null while it is being made */ small: Map<number, THREE.Mesh[] | null>; /** Words over the shops of those squares */ words: Map<number, THREE.Mesh>; wet?: Wet; up?: THREE.Group; born: number; cells?: Uint8Array; pools: Float32Array[]; /** Outer walls, and everything of the buildings that is drawn */ walls?: Float32Array; shell: THREE.Mesh[]; retryAt: number; tries: number }
 interface Detail { id: string; x: number; z: number; state: 'queued' | 'loading' | 'ready'; group?: THREE.Group; trees: number; lamps: number; placed: Placed[]; tries: number; retryAt: number }
@@ -58,6 +62,13 @@ export class World {
   readonly culling = new FilmVisibility()
   readonly group = new THREE.Group()
   readonly roads = new Roads()
+  readonly metro: Metro
+  readonly tunnels = new THREE.Group()
+  private readonly mouths = new THREE.Group()
+  readonly railDrips:Drip[]=[]
+  private readonly railChunks = new Map<string, {x:number;z:number;lines:RailLine[];sites:MetroStation[]; stations?:THREE.Group; tunnel?:THREE.Group; mouth?:THREE.Group}>()
+  private tunnelStations = ''
+  private readonly tunnelLight = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7,1.58,1.38) })
   readonly status: WorldStatus = { ready: 0, loading: 0, buildings: 0, detail: 'off', error: '' }
   /** Several builders side by side fill the view sooner; each keeps to itself. */
   private workers: { worker: Worker; busy: number }[]
@@ -85,6 +96,9 @@ export class World {
     const count = tileUrl ? Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 4) - 3)) : 0
     this.workers = Array.from({ length: count }, () => ({ worker: new OsmWorker(), busy: 0 }))
     const left = drivesOnLeft(frame.origin), iso = isoAt(frame.origin.lat, frame.origin.lon)
+    this.metro = new Metro(iso,left)
+    this.tunnels.name='Metro tunnels'
+    this.tunnels.visible=false
     open.uDry.value = dryAt(iso) ? 1 : 0
     grime.value = upkeepAt(iso, country.code, frame.origin.lat, frame.origin.lon).walls
     for (const w of this.workers) {
@@ -116,7 +130,8 @@ export class World {
     this.under.push(this.base)
     this.copies = new Copies(catalogFor(country), range)
     land.at = this.level
-    this.group.add(this.base, this.floor, this.lowFloor, this.copies.group)
+    this.mouths.name='Metro tunnel entrances'
+    this.group.add(this.base, this.floor, this.lowFloor, this.copies.group, this.metro.group, this.tunnels, this.mouths)
   }
 
   /** What is on the ground here? Unknown until its block has loaded. */
@@ -409,6 +424,74 @@ export class World {
     parent.add(m)
     return m
   }
+  drawRail(underground: boolean) {
+    const {x,y,z}=this.eye, reach=underground?175:270
+    this.tunnels.visible=underground
+    this.mouths.visible=!underground
+    const stationKey=this.metro.stations.filter(s=>s.y<0).map(s=>`${s.x}/${s.y}/${s.z}/${s.heading}/${s.half}/${s.name}`).join('|')
+    if(stationKey!==this.tunnelStations) {
+      for(const c of this.railChunks.values()) { this.free(c.tunnel); c.tunnel=undefined }
+      this.tunnelStations=stationKey
+    }
+    this.railDrips.length=0
+    const lamps: THREE.Vector3[]=[]
+    for (const [id,c] of this.railChunks) {
+      const owner=this.chunks.get(id)?.group
+      if (!owner) continue
+      const size=this.frame.chunkSize
+      const near=Math.hypot(Math.max(c.x-x,0,x-c.x-size),Math.max(c.z-z,0,z-c.z-size))<reach
+      if(!underground && near && c.sites.some(s=>s.y>=0) && !c.stations) {
+        c.stations=new THREE.Group()
+        for(const site of c.sites)if(site.y>=0) {
+          const station=metroStation(site,isoAt(this.frame.origin.lat,this.frame.origin.lon))
+          const signs=station.userData.stationSigns as Sign[]
+          if(signs.length)station.add(signMesh(signs))
+          c.stations.add(station)
+        }
+        owner.add(c.stations)
+      }
+      if (c.stations) {
+        c.stations.visible=near && !underground
+        if(c.stations.visible)for(const station of c.stations.children)for(const p of station.userData.lamps as THREE.Vector3[]) {
+          lamps.push(new THREE.Vector3(c.x+p.x,p.y,c.z+p.z))
+        }
+      }
+      if(!underground && near && !c.mouth && c.lines.some(l=>l.kind==='metro' && l.level==='ramp' && l.points.some((v,i)=>i%3===1 && v<RAIL_BORE))) {
+        const mesh=tunnelWorks(c.lines.filter(line=>line.kind==='metro'),[],true)
+        c.mouth=new THREE.Group()
+        c.mouth.position.set(c.x,0,c.z)
+        this.solidMesh(mesh.walls,mat.metroConcrete,Order.Solid,c.mouth)
+        c.mouth.userData.drips=mesh.drips.map(p=>({...p,x:p.x+c.x,z:p.z+c.z}))
+        this.mouths.add(c.mouth)
+      }
+      if(c.mouth) {
+        c.mouth.visible=near && !underground
+        if(c.mouth.visible) this.railDrips.push(...(c.mouth.userData.drips as Drip[]).filter(p=>Math.hypot(p.x-x,p.z-z)<30))
+      }
+      if(underground && near && !c.tunnel) {
+        const sites=this.metro.stations.map(s=>({...s,x:s.x-c.x,z:s.z-c.z}))
+        const mesh=tunnelWorks(c.lines.filter(line=>line.kind==='metro'),sites)
+        c.tunnel=new THREE.Group()
+        c.tunnel.position.set(c.x,0,c.z)
+        const tube=this.solidMesh(mesh.walls,mat.metroTunnelConcrete,Order.Solid,c.tunnel)
+        if(tube)tube.receiveShadow=true
+        this.solidMesh(mesh.fixtures,this.tunnelLight,Order.Solid,c.tunnel)
+        if(mesh.signs.length)c.tunnel.add(signMesh(mesh.signs))
+        c.tunnel.userData.lamps=mesh.lamps.map(p=>new THREE.Vector3(c.x+p.x,p.y,c.z+p.z))
+        c.tunnel.userData.drips=mesh.drips.map(p=>({...p,x:p.x+c.x,z:p.z+c.z}))
+        this.tunnels.add(c.tunnel)
+      }
+      if (c.tunnel) {
+        c.tunnel.visible=near && underground
+        if (c.tunnel.visible) {
+          lamps.push(...c.tunnel.userData.lamps as THREE.Vector3[])
+          this.railDrips.push(...(c.tunnel.userData.drips as Drip[]).filter(p=>Math.hypot(p.x-x,p.z-z)<30))
+        }
+      }
+    }
+    const loss=(p:THREE.Vector3)=>(p.x-x)**2+(p.z-z)**2+1.6*(p.y-y)**2
+    return lamps.sort((a,b)=>loss(a)-loss(b)).filter(p=>loss(p)<30**2).slice(0,4)
+  }
   /** Carriageways: cut their shape out of the pavement, then paint them a step lower inside it. */
   private sunk(low: Flat, marks: Flat, parent: THREE.Object3D) {
     const m = this.flat(low, Order.Low, parent, mat.groundLow)
@@ -471,7 +554,11 @@ export class World {
     this.flat(d.road, Order.Road, g)
     this.flat(d.marks, Order.Marks, g)
     this.sunk(d.low, d.lowMarks, g)
+    this.flat(d.cutting, Order.RailCut, g, mat.railCut)
     this.kerbs(d.kerbs, g)
+    const viaduct=this.solidMesh(d.viaduct,mat.metroConcrete,Order.Solid,g)
+    if(viaduct)viaduct.castShadow=viaduct.receiveShadow=true
+    if(d.rails.length || d.stations.length) this.railChunks.set(c.id,{x:c.x,z:c.z,lines:d.rails,sites:d.stations})
     // Covers lie under the road paint, above the asphalt.
     for (const level of ['flat', 'low'] as const) {
       const m = decalMesh(d.litter[level], level)
@@ -500,6 +587,7 @@ export class World {
     this.counts.set(c.id, d.buildingCount)
     this.group.add(g)
     this.roads.add(c.id, c.x, c.z, d.size, d.segs, d.nameSegs, d.names, d.pools)
+    this.metro.add(c.id,c.x,c.z,d.rails,d.stations)
     this.settle(c)
   }
 
@@ -555,6 +643,10 @@ export class World {
     this.free(c.group)
     this.copies.remove(`c${c.id}`); this.copies.remove(`g${c.id}`); this.onSeats?.(`c${c.id}`, null)
     this.roads.remove(c.id)
+    this.metro.remove(c.id)
+    this.free(this.railChunks.get(c.id)?.tunnel)
+    this.free(this.railChunks.get(c.id)?.mouth)
+    this.railChunks.delete(c.id)
     this.counts.delete(c.id)
     this.chunks.delete(c.id)
   }
@@ -565,6 +657,8 @@ export class World {
     for (const c of [...this.chunks.values()]) this.drop(c)
     for (const d of this.details.values()) this.free(d.group)
     this.copies.dispose()
+    this.metro.dispose()
+    this.tunnelLight.dispose()
     this.base.geometry.dispose()
     this.floor.geometry.dispose()
     this.waterSurface?.geometry.dispose()

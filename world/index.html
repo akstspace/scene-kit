@@ -14,6 +14,7 @@
 <div id="hud">
   <div id="plate" aria-live="polite" hidden><span></span></div>
   <canvas id="map" width="360" height="360" aria-hidden="true"></canvas>
+  <button id="rail-view" title="View a nearby metro platform or tunnel (M)" hidden>Metro view</button>
 
   <section id="stats" aria-label="Session">
     <p class="speed"><b id="s-speed">0.0</b><i id="s-unit">km/h</i></p>
@@ -55,6 +56,8 @@
   <p id="msg" role="status"></p>
   <fieldset>
     <label class="wide">Time of day <output id="hour-o"></output><input id="hour" type="range" min="0" max="24" step="0.25"></label>
+    <label class="pick">Weather
+      <select id="weather"><option value="clear">Clear</option><option value="rain">Rain</option><option value="snow">Snow</option></select></label>
     <label class="pick">Picture quality
       <select id="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
     <div class="pick" id="skins" role="group" aria-label="Skin tone"><span>Skin tone</span></div>

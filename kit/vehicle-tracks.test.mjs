@@ -10,6 +10,20 @@ import { RATE, writeWav } from './sound.mjs'
 import { listener, vehicleRecorder, vehicleSettings } from './vehicle-tracks.mjs'
 
 const library = new Map(catalog.map(q => [q.id, q]))
+test('metro cars use distinct spatial loops, respect tunnel cover and stay out of horn queues', () => {
+  const S=stage(false), recorder=vehicleRecorder(S), car={id:'1:0',x:-8,y:10,z:0,speed:14}
+  const gt={world:{metro:{cars:[car]}},traffic:{group:{visible:false}},crowd:{walkers:{riders:[]}}}
+  recorder.record(0,gt)
+  car.y=-12;car.x=6;recorder.record(1,gt)
+  S.cam.y=-10;recorder.record(2,gt)
+  car.speed=0
+  for(let i=3;i<40;i++)recorder.record(i,gt)
+  const {tracks,horns}=recorder.finish()
+  assert.deepEqual(horns,[])
+  assert.deepEqual(tracks.map(q=>q.model),['metro-open','metro-tunnel'])
+  assert.ok(tracks[0].samples[0][2]<0 && tracks[1].samples[0][2]>0)
+  assert.ok(tracks[1].samples[0][4]<tracks[1].samples[1][4]*.05)
+})
 function stage(studio = true) {
   return Object.assign(Object.create(Stage.prototype), {
     film:{ studio, vehicleSound:true }, fps:10, live:true, library, floor:0, o:{ x:0, z:0, h:0 },

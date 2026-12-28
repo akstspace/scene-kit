@@ -25,6 +25,18 @@ export interface Placed { id: string; guess: boolean; list: Float32Array }
 
 export type Wet = 'canal' | 'river' | 'pond' | 'harbour'
 
+/** Local metres in x,y,z order. Keep the rail network independent of road routing. */
+export interface RailLine {
+  kind: 'metro' | 'rail' | 'tram'
+  level: 'surface' | 'bridge' | 'tunnel' | 'ramp'
+  service: boolean
+  points: Float32Array
+  start: number
+}
+/** Track height at the start of covered rail on a cutting. */
+export const RAIL_BORE = -5.7
+export interface MetroStation { x:number; z:number; y:number; heading:number; half:number; name:string }
+
 export interface ChunkData {
   size: number
   apron: Flat; cover: Flat; water: Flat; walk: Flat; road: Flat; marks: Flat
@@ -33,6 +45,10 @@ export interface ChunkData {
   /** Covers, drains, patches and leaves, on the pavement and on the carriageway */
   litter: { flat: DecalData; low: DecalData }
   misc: Solid
+  rails: RailLine[]
+  stations: MetroStation[]
+  viaduct: Solid
+  cutting: Flat
   buildings: Facades
   small: SmallWork[]
   /** Outer walls that stand on the ground, see sight.ts */ walls: Float32Array

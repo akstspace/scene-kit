@@ -10,6 +10,7 @@ interface Weather {
   windTravel?: number; drift?: number[]
   seed: number; groundY: number
 }
+export interface Drip { x:number; y:number; z:number; fall:number }
 
 // Radius in metres, then rain, snow and hail paths at full strength. Small
 // drops are visible nearby; only a fraction of them resolve across a street.
@@ -198,10 +199,11 @@ export class Precipitation {
     return target.texture
   }
 
-  update(camera: THREE.PerspectiveCamera, time: number, state: Weather, contacts: Contact[] = []) {
+  update(camera: THREE.PerspectiveCamera, time: number, state: Weather, contacts: Contact[] = [],
+    sheltered?: (x: number, y: number, z: number) => boolean, drips:Drip[] = [], dripRate=0) {
     if (this.disposed) return
     const { rain, snow, hail, wind, windDirection, gusts, seed, groundY } = state
-    if (!(rain > 0 || snow > 0 || hail > 0 || contacts.length) || !Number.isFinite(time)) return this.hide()
+    if (!(rain > 0 || snow > 0 || hail > 0 || contacts.length || (drips.length && dripRate>0)) || !Number.isFinite(time)) return this.hide()
     if (!this.field) {
       this.field = batch()
       this.scene.add(this.field.mesh)
@@ -214,6 +216,21 @@ export class Precipitation {
     const [alongX,alongZ,eddyX,eddyZ] = state.drift ?? [travel*east,travel*south,travel*east*gusts,travel*south*gusts]
     const near = Math.max(.4, camera.near + .22, .17 * p[5])
     let count = 0
+    // Local runoff falls from fixed leak points; it never reinjects exterior rain below a roof.
+    if (dripRate>0) for (const q of drips) {
+      const key=Math.imul(Math.round(q.x*200), 73291)^Math.imul(Math.round(q.z*200), 19213)
+      const depth=-((q.x-eye[12])*m[2]+(q.y-eye[13])*m[6]+(q.z-eye[14])*m[10])
+      if (depth<=near || depth>camera.far || count>=128) continue
+      const period=(.38+.96*sample(key))/(.23+.77*dripRate), clock=time/period+sample(key+1)
+      const age=(clock-Math.floor(clock))*period
+      const drop=4.905*age*age
+      if (drop>q.fall) continue
+      const o=count++*STRIDE
+      data[o]=q.x;data[o+1]=q.y-drop;data[o+2]=q.z;data[o+3]=.0021+.0018*sample(key+2)
+      data[o+4]=data[o+6]=0
+      data[o+5]=Math.min(drop,9.81*age*.013)
+      data[o+7]=.6*dripRate;data[o+8]=0;data[o+9]=sample(key+3)
+    }
     // Reserve room for falling precipitation even in dense, moving traffic.
     // Stagger ballistic flights at the wheel, in vehicle-relative space.
     // The wheel has advanced speed*age since release; the shutter blur uses
@@ -312,7 +329,7 @@ export class Precipitation {
           opacity *= (1 - smoothstep(d2, .4, 1)) * smoothstep(depth, near, 3 * near)
           if (!flake && !ice) opacity *= .17 + .83 * smoothstep(depth, 1.3, 5)
           opacity *= (1 - smoothstep(Math.abs(age) / life, .37, .5)) * smoothstep(n - i, 0, .04 * band[kind + 1])
-          if (opacity < .002) continue
+           if (opacity < .002 || sheltered?.(x,y,z)) continue
           const o = count++ * STRIDE
           data[o] = x; data[o + 1] = y; data[o + 2] = z; data[o + 3] = radius
           data[o + 4] = -vx * shutter; data[o + 5] = -vy * shutter; data[o + 6] = -vz * shutter

@@ -536,6 +536,22 @@
     "duration": 4.5
   },
   {
+    "id": "drive-metro-open",
+    "file": "drive-metro-open.flac",
+    "category": "vehicle",
+    "description": "Electric metro traction and wheel chatter in open air",
+    "loop": true,
+    "duration": 10.5
+  },
+  {
+    "id": "drive-metro-tunnel",
+    "file": "drive-metro-tunnel.flac",
+    "category": "vehicle",
+    "description": "Metro rolling and air displacement inside a concrete tunnel",
+    "loop": true,
+    "duration": 10.5
+  },
+  {
     "id": "horn-sedan",
     "file": "horn-sedan.flac",
     "category": "horn",
