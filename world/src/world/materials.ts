@@ -3,6 +3,7 @@ import { IMPACT_GLSL, SNOW_GLSL } from '../effects/weather-surface'
 import { TRACKS, tracks } from '../effects/road'
 import { aggregate } from '../textures/aggregate'
 import { SURF_GLSL, surf, layer } from '../textures/surfaces'
+import { bakeTransit, transitProfile } from '../textures/transit'
 
 // The world is drawn into a linear HDR buffer and tone-mapped afterwards (src/render.ts), so fog blends in linear light.
 THREE.ShaderChunk.opaque_fragment += `
@@ -546,15 +547,47 @@ Object.assign(waterMask, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE
 /** Vertex-coloured railings, fences, hedges and garden walls */
 export const plain = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 })
 
+/** Regional transit maps shared by the three rail-concrete variants. The
+ * active profile is baked once per world; uTROn keeps the plain concrete
+ * shading when no bake has run (for example in a studio). */
+const transitUniforms: Record<string, Record<string, { value: unknown }>> = {}
+function transitFor(surface: string) {
+  return transitUniforms[surface] ??= {
+    uTRCol: { value: null }, uTRRelief: { value: null }, uTRMasks: { value: null },
+    uTRRepeat: { value: new THREE.Vector2(1, 1) }, uTROn: { value: 0 },
+  }
+}
+let transitLive: THREE.Texture[] = []
+/** Bake and bind the transit surfaces of one country/region profile. */
+export function setTransitProfile(country: string, region = '') {
+  try {
+    const profile = transitProfile(country, region)
+    const key = region ? `${country.toLowerCase()}/${region.toLowerCase()}` : country.toLowerCase()
+    const fresh: THREE.Texture[] = []
+    for (const surface of ['platform', 'concrete', 'tunnel']) {
+      const maps = bakeTransit(surface, profile, key, 256, 1)
+      const u = transitFor(surface)
+      u.uTRCol.value = maps.albedo; u.uTRRelief.value = maps.relief; u.uTRMasks.value = maps.masks
+      ;(u.uTRRepeat.value as THREE.Vector2).set(1 / maps.repeat[0], 1 / maps.repeat[1])
+      u.uTROn.value = 1
+      fresh.push(maps.albedo, maps.relief, maps.masks)
+    }
+    for (const t of transitLive) t.dispose()
+    transitLive = fresh
+  } catch (e) { console.error('Transit materials unavailable', e) }
+}
+
 /** Poured concrete and stone on railway works. World-locked grain stays
  * continuous at streamed joins; the station variant also masks roof coverage. */
 function railConcrete(station: boolean, tunnel = false) {
+  const surface = station ? 'platform' : tunnel ? 'tunnel' : 'concrete'
   return patch(new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74 }), station?'metro-platform':tunnel?'metro-tunnel-concrete':'metro-concrete', s => {
-  Object.assign(s.uniforms, surf)
+  Object.assign(s.uniforms, surf, transitFor(surface))
   const local=station ? 'varying vec3 vPlatform;' : ''
   s.vertexShader=s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local}`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRailWorld=(modelMatrix*vec4(position,1.)).xyz; ${station?'vPlatform=position;':''}`)
   s.fragmentShader=s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local} uniform sampler2D uNoise; uniform float uWetness, uRain;
+    uniform sampler2D uTRCol, uTRRelief, uTRMasks; uniform vec2 uTRRepeat; uniform float uTROn;
     ${SURF_GLSL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 xy=vRailWorld.xz+vRailWorld.y*vec2(.34,.72);
@@ -566,10 +599,18 @@ function railConcrete(station: boolean, tunnel = false) {
        float wash=texture2D(uNoise,xy*.065).r;
        float exposed=${station?'mix(.16,1.,max(smoothstep(29.,31.3,abs(vPlatform.z)),smoothstep(4.62,4.92,vPlatform.y)))':tunnel?'.12':'1.'};
        float wet=exposed*uWetness*smoothstep(.28,.65,wash+.24*streak);
+      vec2 tuv=xy*uTRRepeat;
+      vec4 trel=texture2D(uTRRelief,tuv);
+      vec4 tmsk=texture2D(uTRMasks,tuv);
+      float transitWet=clamp(wet*(.3+.7*tmsk.g)+wet*.35*tmsk.b,0.,1.);
       diffuseColor.rgb *= (.77+.41*wash+.20*(grain.a-.5)) * (1.-.22*smoothstep(.53,.79,streak));
-      diffuseColor.rgb *= mix(vec3(1.),tone,.39) * (1.-wet*(.12+.20*wash));`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.66+.24*mineral.w,.32+.33*wash,wet);')
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*(.32-.21*wet)${tunnel?'':'+.012*exposed*uRain*(grain.rg-.5)'});`)
+      diffuseColor.rgb *= mix(vec3(1.),tone,.39) * (1.-wet*(.12+.20*wash));
+      if(uTROn>.5){
+        vec3 talb=texture2D(uTRCol,tuv).rgb;
+        diffuseColor.rgb *= mix(vec3(1.),talb*2.4,.5) * (1.-.3*transitWet);
+      }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.66+.24*mineral.w,.32+.33*wash,wet);\nroughnessFactor=mix(roughnessFactor,mix(trel.a,.22,transitWet),uTROn*.7);')
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*(.32-.21*wet)${tunnel?'':'+.012*exposed*uRain*(grain.rg-.5)'});\nnormal=surfBend(normal,-vViewPosition,tuv,(trel.rg-.5)*(1.5*uTROn));`)
   })
 }
 export const metroConcrete = railConcrete(false)

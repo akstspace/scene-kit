@@ -236,6 +236,12 @@ export function railWorks(source: Source[], metres: (p:number[])=>number[], size
             slab(side>0?inside:-outside,side>0?outside:-inside,low,high,concrete)
           }
           slab(-3.33,3.33,5.08,5.42,fascia)
+          // Wing walls splay from the headwall back along the cutting.
+          for(const side of [-1,1]) {
+            const a=at(lip-direction*2.6,side*4.7,-.6), b=at(lip+direction*.1,side*3.3,1.2)
+            const c=at(lip+direction*.1,side*3.3,5.08), d=at(lip-direction*2.6,side*4.7,1.6)
+            face(deck,a,b,c,d,concrete); face(deck,b,a,d,c,concrete)
+          }
         }
       }
       if (level==='surface' || (level==='ramp' && p[i+1]===0 && p[i+4]===0)) {
@@ -379,6 +385,8 @@ export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOn
         a=end
       }
       s.beam(0,4.87,-.57,-.23,dark)
+      // Centre invert drainage channel, visible between the sleepers.
+      s.beam(0,.52,-.245,-.218,rgb(0x2e2c29))
       for(const sign of [-1,1]) {
         s.beam(sign*.72,.087,-.2,.025,steel)
         s.beam(sign*.72,.104,-.219,-.186,rgb(0x716359))
@@ -423,10 +431,14 @@ export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOn
           }
         }
       }
-      for(let t=(Math.ceil(distance/8-.5)+.5)*8-distance;t<s.length;t+=8) {
-        lit.beam(-2.01,.22,3.04,3.10,fascia,t-.55,t+.55)
-        s.beam(-2.01,.3,3.10,3.21,dark,t-.59,t+.59)
-        const [x,y,z]=s.at(t,-1.85,2.97)
+      // Alternate the fixture side so light pools zig-zag down the bore.
+      for(let k=Math.ceil(distance/8-.5); ;k++) {
+        const t=k*8+4-distance
+        if(t>=s.length) break
+        const side=k%2?1:-1
+        lit.beam(side*2.01,.22,3.04,3.10,fascia,t-.55,t+.55)
+        s.beam(side*2.01,.3,3.10,3.21,dark,t-.59,t+.59)
+        const [x,y,z]=s.at(t,side*1.85,2.97)
         lamps.push({x,y,z})
       }
       for(let t=(Math.ceil(distance/2.5-.5)+.5)*2.5-distance;t<s.length;t+=2.5) {

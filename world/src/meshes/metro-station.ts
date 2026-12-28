@@ -2,16 +2,16 @@ import * as THREE from 'three'
 import { Form, type Look, type V3 } from './vehicles/form'
 import type { MetroStation, Sign } from '../world/types'
 import { metroPlatform } from '../world/materials'
-import { stationProfile } from './metro-station-profile'
+import { stationProfileFor, type StationProfile } from './metro-station-profile'
 
-const concrete: Look = { color:0xb1aba1 }
 const steel: Look = { color:0x5d686b }
 const buff: Look = { color:0xcdc6b8 }
 const tread: Look = { color:0xc2a237 }
 
-export function metroStation(site: MetroStation, region = '') {
-  const profile=stationProfile(region)
-  const roof: Look = { color:profile.roofColour }, fascia: Look = { color:profile.fasciaColour }
+export function metroStation(site: MetroStation, country = '', region = '', profile?: StationProfile) {
+  const prof = profile ?? stationProfileFor(country || 'us', region)
+  const concrete: Look = { color:prof.columnColour }
+  const roof: Look = { color:prof.roofColour }, fascia: Look = { color:prof.fasciaColour }
   const {half,y,name,heading,x,z}=site, edge=(half || 0)+1.58, outer=edge+3.46
   const group=new THREE.Group(), structure=new Form(.65), fixtures=new Form(.6), lights=new Form(.65), boards=new Form(.6)
   group.name=`Metro station: ${name}`
@@ -20,12 +20,24 @@ export function metroStation(site: MetroStation, region = '') {
   const lampLocations: THREE.Vector3[]=[]
   const sides=half?[-1,1]:[1]
   const canopyWidth=outer-edge+1.32
-  const canopyHeight=(d:number)=>4.93+profile.roofRise*Math.sin(d/canopyWidth*Math.PI*2/3)
+  const canopyHeight=(d:number)=>{
+    const t=Math.max(0,Math.min(1,d/canopyWidth)), r=prof.roofRise
+    switch(prof.roofStyle) {
+      case 'flat': return 4.93+r*.15
+      case 'mono': return 4.93+r*(1-t)
+      case 'barrel': return 4.93+r*Math.sin(t*Math.PI)
+      case 'gable': return 4.93+r*(1-Math.abs(t-.5)*2)
+      case 'sawtooth': { const f=(t*3)%1; return 4.93+r*(f<.8?f/.8:1-(f-.8)/.2*.6) }
+      default: return 4.93+r*Math.sin(t*Math.PI*2/3)
+    }
+  }
+  const bay=prof.baySpacing, bays=Math.max(3,Math.ceil(32/bay))
   for(const s of sides) {
     const side=s*outer, mid=s*(edge+outer)/2
     // Platform slab, polished stone panels, service duct, warning line and tactile studs.
     structure.box(outer-edge,1.12,64,.06,concrete,mid,.39,0)
     structure.box(.27,.44,64,.035,fascia,s*(outer-.08),.5,0)
+    if(prof.plinthBand) structure.box(.03,.3,63.9,.004,{color:0x33373b},s*(edge+.015),.72,0)
     for(let i=0;i<32;i++) for(let j=0;j<4;j++) {
       const shade = ((i*11+j*7)%7)*0x020202
       structure.box(.861,.047,1.992,0,{ color:0x988f83+shade },s*(edge+(j+.5)*.865),.951,-31+i*2)
@@ -37,9 +49,17 @@ export function metroStation(site: MetroStation, region = '') {
     const at=new THREE.Matrix4()
     for(let i=0;i<456;i++)for(let j=0;j<3;j++) structure.add(stud,tread,at.makeTranslation(s*(edge+.204+j*.115),.999,-31.85+.14*i))
     stud.dispose()
-    for(let i=-5;i<=5;i++) {
-      const dz=i*5.7, col=s*(outer-.51)
-      structure.box(profile.columnWidth,3.43,.67,.085,concrete,col,2.685,dz)
+    for(let i=-bays;i<=bays;i++) {
+      const dz=i*bay, col=s*(outer-.51)
+      structure.box(prof.columnWidth,3.43,.67,.085,concrete,col,2.685,dz)
+      if(prof.columnFlare) {
+        structure.box(prof.columnWidth*1.75,.52,.95,.16,concrete,col,4.18,dz)
+        structure.box(prof.columnWidth*1.3,.3,.82,.1,concrete,col,1.1,dz)
+      }
+      if(prof.drains) {
+        fixtures.rod([col-s*(prof.columnWidth/2+.07),4.82,dz+bay*.3],[col-s*(prof.columnWidth/2+.07),1.02,dz+bay*.3],.034,steel,7)
+        fixtures.box(.16,.34,.16,.02,steel,col-s*(prof.columnWidth/2+.07),1.12,dz+bay*.3)
+      }
       // V-brackets splay under the lightweight canopy like the reference station.
       for (const shift of [-1,1]) {
         fixtures.rod([col,3.68,dz],[col-s*.65,4.91,dz+shift*1.41],.095,steel,7)
@@ -55,10 +75,20 @@ export function metroStation(site: MetroStation, region = '') {
       if(i%2===0)lampLocations.push(new THREE.Vector3(mid,4.56,dz))
       if(i===-3 || i===3 || i===-1 || i===1) {
         const seat=s*(outer-.74)
-        for(let q=-1;q<=1;q++) {
-          fixtures.box(.49,.062,.51,.027,roof,seat,1.45,dz+q*.56)
-          fixtures.box(.055,.41,.51,.026,roof,seat+s*.234,1.66,dz+q*.56,0,0,-s*.18)
-          if(q!==0)fixtures.rod([seat,1,dz+.56*q],[seat,1.45,dz+.56*q],.044,steel,8)
+        if(prof.benchStyle==='perch') {
+          fixtures.box(.3,.07,1.72,.03,steel,seat,1.34,dz)
+          fixtures.box(.34,.05,1.72,.02,steel,seat+s*.06,1.72,dz,0,0,-s*.5)
+          for(const q of [-.7,.7]) fixtures.rod([seat+s*.1,1,dz+q],[seat+s*.1,1.32,dz+q],.04,steel,8)
+        } else if(prof.benchStyle==='moulded') {
+          fixtures.box(.52,.09,1.72,.045,roof,seat,1.42,dz)
+          fixtures.box(.07,.52,1.72,.045,roof,seat+s*.26,1.68,dz,0,0,-s*.16)
+          for(const q of [-.68,.68]) fixtures.box(.4,.42,.07,.03,fascia,seat,1.2,dz+q)
+        } else {
+          for(let q=-1;q<=1;q++) {
+            fixtures.box(.49,.062,.51,.027,roof,seat,1.45,dz+q*.56)
+            fixtures.box(.055,.41,.51,.026,roof,seat+s*.234,1.66,dz+q*.56,0,0,-s*.18)
+            if(q!==0)fixtures.rod([seat,1,dz+.56*q],[seat,1.45,dz+.56*q],.044,steel,8)
+          }
         }
         fixtures.box(.39,.89,.34,.026,fascia,seat,1.45,dz+1.54)
       }
@@ -66,7 +96,7 @@ export function metroStation(site: MetroStation, region = '') {
         const boardZ=dz+.17
         boards.box(1.82,.52,.108,.022,{color:0x151f34},mid,3.98,boardZ)
         for(const zDir of [-1,1]) {
-          signs.push({ x:mid,y:3.978,z:boardZ+zDir*.056,nx:0,nz:zDir,text:`${profile.platformLabel} ${s===1?2:1}   ·   ${profile.exitLabel} →`,ink:'#fff8eb',h:.38,max:1.75,tint:0 })
+          signs.push({ x:mid,y:3.978,z:boardZ+zDir*.056,nx:0,nz:zDir,text:`${prof.platformLabel} ${s===1?2:1}   ·   ${prof.exitLabel} →`,ink:'#fff8eb',h:.38,max:1.75,tint:0 })
         }
         fixtures.rod([mid,4.24,boardZ],[mid,4.91,boardZ],.024,steel,7)
       }
@@ -89,12 +119,12 @@ export function metroStation(site: MetroStation, region = '') {
     }
     fixtures.box(.062,.066,61,.021,roof,side,2.07,0)
     // Leave the glazing translucent and keep its bottom bar high enough to see the city.
-    if(profile.glazing) {
+    if(prof.glazing) {
       const glass=new THREE.Mesh(new THREE.BoxGeometry(.024,1.10,61),new THREE.MeshPhysicalMaterial({color:0x7f9a9e,metalness:.18,roughness:.16,clearcoat:1,transparent:true,opacity:.22,depthWrite:false}))
       glass.position.set(side,2.32,0);glass.userData.own=true;group.add(glass)
     }
     if(name) {
-      boards.box(.13,.74,6.20,.04,{color:0x392952},s*(outer-.039),2.20,-2)
+      boards.box(.13,.74,6.20,.04,{color:prof.signColour},s*(outer-.039),2.20,-2)
       signs.push({x:s*(outer-.11),y:2.20,z:-2,nx:-s,nz:0,text:name,ink:'#fff8ec',h:.61,max:5.95,tint:0})
     }
     if(y>3) {

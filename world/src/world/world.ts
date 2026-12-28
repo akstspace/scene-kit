@@ -97,6 +97,7 @@ export class World {
     this.workers = Array.from({ length: count }, () => ({ worker: new OsmWorker(), busy: 0 }))
     const left = drivesOnLeft(frame.origin), iso = isoAt(frame.origin.lat, frame.origin.lon)
     this.metro = new Metro(iso,left)
+    mat.setTransitProfile(country.code, country.region)
     this.tunnels.name='Metro tunnels'
     this.tunnels.visible=false
     open.uDry.value = dryAt(iso) ? 1 : 0
@@ -443,7 +444,7 @@ export class World {
       if(!underground && near && c.sites.some(s=>s.y>=0) && !c.stations) {
         c.stations=new THREE.Group()
         for(const site of c.sites)if(site.y>=0) {
-          const station=metroStation(site,isoAt(this.frame.origin.lat,this.frame.origin.lon))
+          const station=metroStation(site,this.country.code,this.country.region)
           const signs=station.userData.stationSigns as Sign[]
           if(signs.length)station.add(signMesh(signs))
           c.stations.add(station)

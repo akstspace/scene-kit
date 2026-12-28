@@ -13,8 +13,9 @@ import { Do, Person, Walkers, type Nearby, type Vehicle } from './walkers'
 import { CLOTHES, HEADS, compose, textile, type Dyed } from './wardrobe'
 import { transitFloor, transitPoses } from './metro-people'
 import type { MetroCar } from '../world/rail-network'
+import type { MetroStation } from '../world/types'
 
-const WALKERS = 70, RIDERS = 6, TRANSIT = 8, TOTAL = WALKERS + RIDERS + 1 + TRANSIT
+const WALKERS = 70, RIDERS = 6, TRANSIT = 20, TOTAL = WALKERS + RIDERS + 1 + TRANSIT
 /** Beyond these distances the middle and the far version take over, metres. */
 const MID = 5.5, FAR = 26, SMALL = 22
 
@@ -167,10 +168,10 @@ export class Crowd {
     if (who.mask) set('stole', ...(rnd() < 0.7 ? [0.82, 0.83, 0.84, 0] : [0.03, 0.03, 0.035, 0]))
   }
 
-  update(dt: number, time: number, x: number, z: number, roads: Roads, blocked: (x: number, z: number) => boolean, nearby?: Nearby, vehicles: readonly Vehicle[] = [], metro:readonly MetroCar[] = []) {
+  update(dt: number, time: number, x: number, z: number, roads: Roads, blocked: (x: number, z: number) => boolean, nearby?: Nearby, vehicles: readonly Vehicle[] = [], metro:readonly MetroCar[] = [], stations:readonly MetroStation[] = []) {
     if (!this.ready) return
     this.walkers.update(dt, x, z, roads, blocked, nearby, vehicles)
-    const cast=transitPoses(metro,x,z,this.density>0)
+    const cast=transitPoses(metro,x,z,this.density>0,stations)
     for(let i=0;i<this.transit.length;i++) {
       const p=this.transit[i], q=cast[i]
       if(!q) {p.on=false;this.transitIds[i]='';continue}
@@ -182,7 +183,7 @@ export class Crowd {
         this.dress(p,Do.Walk,member,rnd);p.steps.reset(q.x,q.z,q.heading)
       }
       if(!p.on || Math.hypot(q.x-p.x,q.z-p.z)>3)p.steps.reset(q.x,q.z,q.heading)
-      p.on=true;p.x=q.x;p.y=q.y;p.z=q.z;p.heading=q.heading;p.speed=q.speed;p.fade=1;p.dist=Math.hypot(q.x-x,q.z-z)
+      p.on=true;p.x=q.x;p.y=q.y;p.z=q.z;p.heading=q.heading;p.speed=q.speed;p.fade=q.fade??1;p.dist=Math.hypot(q.x-x,q.z-z)
       p.vx=Math.sin(q.heading)*q.speed;p.vz=-Math.cos(q.heading)*q.speed;p.act.sit=q.seated?1:0
       p.steps.update(dt,p.x,p.z,p.heading,p.vx,p.vz)
       transitFloor(p.steps,p.y)

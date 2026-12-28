@@ -611,7 +611,7 @@ function tick(ms: number, draw = true, filmTime?: number) {
     if (!studio) w.update(pose.x, pose.z, film ? (mapTime += dt) : now, fx * k, fz * k, facing)
     const clock = filmTime ?? now
     if (!studio) w.metro.update(clock,w.eye.x,w.eye.z,tier.range)
-    crowd.update(dt, clock, pose.x, pose.z, w.roads, w.solid, (x, z, r) => w.copies.bulky(x, z, r, true), traffic.cars, studio?[]:w.metro.cars)
+    crowd.update(dt, clock, pose.x, pose.z, w.roads, w.solid, (x, z, r) => w.copies.bulky(x, z, r, true), traffic.cars, studio?[]:w.metro.cars, studio?[]:w.metro.stations)
     if (!studio) traffic.update(dt, clock, pose.x, pose.z, w.roads, (...a) => w.copies.near(...a), about(pose), (...a) => w.sight.hidesAt(...a), !landed, w.solid, (x, z, r) => w.copies.bulky(x, z, r))
     fauna.update(dt, clock, pose.x, pose.z, w.roads, (x, z) => w.cellAt(x, z), (x, z, r) => w.copies.bulky(x, z, r), traffic.cars, [...crowd.walkers.people, ...crowd.walkers.riders])
     if (!studio) {

@@ -8,10 +8,10 @@ const shell: Look = { color:0xbfc4c7, metal:.58, rough:.37, enamel:true }
 const roof: Look = { color:0x727c83, metal:.34, rough:.57 }
 const frame: Look = { color:0x151b20, metal:.12, rough:.61 }
 const seal: Look = { color:0x191c1e, rough:.82 }
-const cabin: Look = { color:0xc2bcb0, rough:.55, glow:.16 }
+const cabin: Look = { color:0x7e7a72, rough:.62, glow:.05 }
 const seat: Look = { color:0x29413f, rough:.63, glow:.035 }
 const pole: Look = { color:0xc8b070, metal:.45, rough:.29, glow:.08 }
-const glass: Look = { fx:'glass', color:0x2d4346, rough:.15, metal:.095 }
+const glass: Look = { fx:'glass', color:0x1d3036, rough:.12, metal:.08 }
 const tube: Look = { color:0xffe6bf, rough:.4, glow:1.55 }
 
 /** Local -Z leads. Windows and doorways are cut out of the side, not painted
@@ -106,6 +106,13 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
     }
     k.box(.68,.35,1.42,.032,roof,.71,.636,z+.6)
   }
+  // Cab access door outlines on both shoulders, clear of the tapering nose.
+  if(cab!=='middle') k.both(f=>{
+    f.box(.018,1.98,.035,.008,seal,1.466,2.02,-6.62)
+    f.box(.018,1.98,.035,.008,seal,1.466,2.02,-7.42)
+    f.box(.018,.035,.84,.008,seal,1.466,3.0,-7.02)
+    f.box(.014,.3,.05,.006,roof,1.468,2.1,-6.7)
+  })
   // Gangways and coupler remain visible between vehicles as they yaw.
   for(const sign of cab==='middle'?[-1,1]:[1]) {
     k.box(1.35,2.23,.31,.095,seal,0,2.15,sign*8.655)
@@ -120,6 +127,10 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
     k.box(.21,.024,.10,.009,{color:0x5b7972,rough:.36,glow:.25},.36,2.26,-8.33)
     k.box(.62,.42,.49,.076,seat,.28,1.49,-7.94)
     k.box(.57,.60,.115,.065,seat,.28,1.81,-7.70)
+    // Dark dashboard and console silhouettes read through the windscreen.
+    k.box(2.2,.16,.5,.04,frame,0,2.06,-8.3)
+    k.box(.5,.34,.62,.05,frame,.28,1.78,-8.05)
+    k.box(.34,.2,.03,.012,{color:0x39434a,rough:.4,glow:.12},.28,1.97,-8.28)
     // The operator's compartment is separated from the passenger saloon.
     // Keep a small inspection pane while blocking the bright ceiling strips.
     const partition: Look = {color:0x798483,rough:.72}
@@ -158,7 +169,9 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
       const bezel=sideRows.slice(5,12)
       k.skin([bezel.map(([y,,w])=>front(y,sign*w,.017)),bezel.map(([y,x])=>front(y,sign*x,.009))],frame,{flip:sign>0})
     }
-    k.box(1.31,.079,.023,.009,{...tube,color:0x8db0ae,glow:.7},0,3.163,-8.727)
+    // Dark destination case with amber segment ticks, instead of a pale strip.
+    k.box(1.36,.11,.03,.012,frame,0,3.163,-8.727)
+    for(let i=0;i<6;i++)k.box(.13,.045,.012,.006,{color:0xe8a33d,rough:.4,glow:1.1},-.5+i*.2,3.163,-8.744)
     k.box(.86,.43,.075,.035,frame,0,.937,-8.635)
     k.box(.43,.136,.24,.028,roof,0,.916,-8.74)
     // A recessed windscreen gasket, screen demister and lower skirt seam
@@ -172,6 +185,9 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
     }
     k.rod(front(3.025,-.91,.055),front(3.025,.91,.055),.025,seal,8)
     k.rod(front(2.17,-.94,.055),front(2.17,.94,.055),.026,seal,8)
+    // Centre windscreen pillar and nose seam.
+    k.rod(front(2.19,0,.052),front(3.02,0,.052),.021,seal,8)
+    k.rod(front(.72,0,.02),front(2.1,0,.028),.016,seal,6)
     // Coupler head, compressed air hoses and the socket below the cab.
     k.box(.31,.20,.34,.025,frame,0,.90,-8.87)
     k.box(.22,.14,.10,.02,roof,0,.91,-9.055)
@@ -185,8 +201,10 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
       // Stepped metal bezel around a recessed lamp lens.
       f.disc(.123,roof,front(1.905,1.07,.058),[.26,0,-1],20)
       f.disc(.108,seal,front(1.905,1.07,.067),[.26,0,-1],20)
-      f.disc(.092,cab==='front'?tube:{...tube,color:0xe6172f,glow:2.2},front(1.905,1.07,.073),[.26,0,-1],16)
+      f.disc(.084,cab==='front'?tube:{...tube,color:0xe6172f,glow:2.2},front(1.905,1.07,.073),[.26,0,-1],16)
       f.disc(.047,{...glass,color:0x8c9393},front(1.905,.885,.067),[.24,0,-1],12)
+      // Amber marker lamp outboard of the headlamp cluster.
+      f.disc(.034,{color:0xd98a2e,rough:.35,glow:.9},front(1.905,1.31,.05),[.3,0,-1],12)
       f.rod(front(2.22,.52,.082),front(2.91,.88,.084),.019,seal,6)
       f.rod(front(2.91,.86,.089),front(2.58,.88,.089),.012,roof,6)
       for(let i=0;i<5;i++)f.box(.254,.024,.021,.005,seal,1.03,.916+i*.044,-8.641)
