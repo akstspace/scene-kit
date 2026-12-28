@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { LAMP_GLSL, env } from '../../world/materials'
 import { fx } from '../../effects/controls'
 import { RIM } from '../../effects/rim'
+import { GUARD, guardMap } from './guard'
 
 /** Bones of every animal, whether it has them or not. Legs come in threes: upper, lower, foot. */
 export const B = { body: 0, chest: 1, neck: 2, nape: 3, throat: 4, head: 5, tail: 6, tail2: 7, tail3: 8, foldR: 9, foldL: 10, armR: 11, armL: 12, handR: 13, handL: 14, legs: 15 } as const
@@ -34,10 +35,11 @@ const COAT = /* glsl */ `
   // neck and the taper of the quills. Take derivatives before branching.
   vec2 chart = vec2(vLie.x, cover == 4 ? vLie.y - vHide.w : vLie.y);
   vec2 q = cornea ? chart : chart / dim;
-  if (plumage) q += grain * .46;
+  if (plumage) q += grain * .65;
   if (cover == 1) q += grain * vec2(.8, .18);
   vec2 qx = dFdx(q), qy = dFdy(q), span = abs(qx) + abs(qy);
   float foot = max(span.x, span.y);
+  float pile = 0.;
   if (plumage) {
     // Both staggered rows contribute at an overlap. The signed distance
     // changes fastest on the shoulders of the rounded tip.
@@ -61,7 +63,10 @@ const COAT = /* glsl */ `
       float fine = 1. - smoothstep(.16, .48, 6.2 * span.x + 12.3 * span.y);
       vec2 barbs = sin((abs(t) * 1.1 + y * .55) * 70. + luck * 6. + grain.x * 4.) * side * fine;
       float shaft = dot(weight, 1. - smoothstep(vec2(.012), vec2(.055 + .5 * span.y), abs(t))) * (.067 / (.067 + span.y));
-      c *= 1. + show * (.2 * variation - .23 * shade + .1 * rim + .085 * dot(weight, barbs) + .14 * shaft);
+      // The angled fibres break up the border between neighbouring coverts.
+      vec2 vaneUV = vec2(q.y*.073, q.x*.108);
+      float filaments = textureGrad(uGuard,vaneUV,qx.yx*vec2(.073,.108),qy.yx*vec2(.073,.108)).r-.498;
+      c *= 1. + show * (.33*variation - .26*shade + .1*rim + .12*dot(weight,barbs) + .13*shaft + .46*filaments);
       mottle = .38 + 1.12 * layer * (1. - smoothstep(.08, .62, over + abs(t.x) * .5));
       bend = vec2(-.11 - .21 * shade + .09 * rim, dot(weight, t * side * .34 + sign(t) * barbs * .08)) * show;
       aRough += show * (.12 * variation + .06 * shade - .06 * rim - .09 * shaft);
@@ -72,13 +77,22 @@ const COAT = /* glsl */ `
     // Keep broad locks visible after the finer hairs disappear. A foreshortened
     // stroke can still be resolved across its width when viewed end-on.
     float width = max(.16 * span.x, span.y);
+    // Bind-space hairs bridge the joins between separately charted limbs.
+    // The species scale stays constant across the head and all four legs.
+    vec3 root = vec3(vRest.xy,-vRest.z);
+    float fall = 1.-smoothstep(.34,.72,root.y/vGroom.y);
+    float strand = guardHair(root/vGroom.x,vRestNormal,fall);
+    float mask = (.53+.47*smoothstep(.006,.009,dim)) * (1.-.27*smoothstep(.26,.65,c.g));
+    pile = strand * mask;
+    c *= clamp(1. + (1.67 + .48*wet)*pile,.46,1.92);
+    aRough -= .22*pile;
     float locks = vHide.w * (1. - smoothstep(.45, 1.8, width));
     float nap = vHide.w * (1. - smoothstep(.1, .47, width)) * (1. - .6 * wet);
     aRough -= .055 * vHide.w;
     if (locks > 0.) {
       vec2 scale = vec2(.017, .085);
       vec4 b = textureGrad(uNoise, q * scale + .4, qx * scale, qy * scale) - .5;
-      float clump = locks * (1. + .55 * wet);
+      float clump = locks * (.49 + .55 * wet);
       float tuft = .65 * b.g + .22 * b.b;
       c *= 1. + tuft * clump;
       bend = vec2(.24 * b.r, .55 * b.b) * clump;
@@ -92,7 +106,7 @@ const COAT = /* glsl */ `
         vec2 filterScale = scale * vec2(1., 1.25);
         vec4 a = textureGrad(uNoise, q * scale, qx * filterScale, qy * filterScale) - .5;
         float tips = (smoothstep(.09, .35, a.a) - .16) * (1. - smoothstep(.014, .085, width));
-        float hair = .7 * a.r + .26 * a.b + .35 * tips;
+        float hair = .34 * a.r + .17 * a.b + .35 * tips;
         c *= 1. + hair * nap;
         bend += vec2(-.22 * hair, .92 * a.g + .25 * a.a) * nap;
         aRough -= (.13 * hair + .04 * tips) * nap;
@@ -117,7 +131,7 @@ const COAT = /* glsl */ `
     vec2 radialX = (qx - ray * dot(ray, qx)) * invR;
     vec2 radialY = (qy - ray * dot(ray, qy)) * invR;
     vec4 iris = textureGrad(uNoise, ray * .32 + q * .045, radialX * .32 + qx * .045, radialY * .32 + qy * .045) - .5;
-    vec2 axes = feline ? vec2(.36, .78) : vec2(.585);
+    vec2 axes = feline ? vec2(.393, .83) : vec2(.585);
     float pupil = length(q / axes);
     float edge = clamp(.55 * length(span / axes), .035, .7);
     float blur = min(.3, foot * .5);
@@ -125,7 +139,14 @@ const COAT = /* glsl */ `
     float brow = smoothstep(.1, .6, q.y);
     c *= 1. + (.9 * iris.r + .42 * iris.a) * (1. - smoothstep(.05, .27, foot));
     c *= (1. - .46 * brow + .13 * smoothstep(.05, .6, -q.y)) * (.72 + .28 * smoothstep(.96, 1.2 + blur, pupil));
-    c = mix(c, feline ? c * .42 : vec3(.012), limbus);
+    if (feline) {
+      // Shade under the upper lid. The amber iris is darkest at the outer
+      // ring and more olive near the pupil, behind the wet front surface.
+      float hood = smoothstep(.01,.65,q.y+.24*q.x*q.x);
+      c *= mix(vec3(.48,.57,.53),vec3(.69,.64,.48),smoothstep(.42,.88,radius))*(1.-.63*hood);
+      c *= .73+.27*smoothstep(.03,.24,1.-radius);
+    }
+    c = mix(c, feline ? c * .21 : vec3(.012), limbus);
     c = mix(vec3(.003), c, smoothstep(1. - edge, 1. + edge, pupil));
     c = mix(c, mix(vec3(.004), vInk, feline ? .4 : .3), smoothstep(.4, 1.25, foot));
   } else {
@@ -154,6 +175,8 @@ const COAT_NORMAL = /* glsl */ `
   // Recover the growth axis from the deformed surface. Using the transverse
   // coordinate keeps it along the shaft even on a tapering or mirrored wing.
   vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition);
+  vec2 relief = vec2(dFdx(pile),dFdy(pile));
+  normal = normalize(normal - guardSlope(normal,dx,dy,relief * vGroom.x * .005));
   vec2 sx = dFdx(chart), sy = dFdy(chart);
   bool fibrous = plumage || cover == 1 || cover == 4;
   if (fibrous || dot(bend, bend) > 0.) {
@@ -240,20 +263,22 @@ const COAT_LIGHT = /* glsl */ `
  * each animal; `ink`, `lie` and `hide` say what grows there and which way it lies.
  */
 export function skinOf(bones: THREE.Texture) {
-  const uniforms = { uBones: { value: bones } }
+  const uniforms = { uBones: { value: bones }, uGuard: guardMap }
+  const nap = 'varying vec3 vRestNormal; flat varying vec2 vGroom;'
   const look = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide })
   look.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, env, uniforms, { uRimStrength: fx.uRimStrength })
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${SKIN}\nattribute vec3 ink; attribute vec2 lie; attribute vec4 hide; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
+      .replace('#include <common>', `#include <common>\n${SKIN}\n${nap}\nattribute vec2 groom; attribute vec3 ink; attribute vec2 lie; attribute vec4 hide; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
       .replace('#include <beginnormal_vertex>', `vFlight = float(bone.x >= ${B.armR}. && bone.x <= ${B.handL}.); mat4 P = posed(); vec3 objectNormal = mat3(P) * normal; objectNormal /= max(length(objectNormal), 1e-5);`)
       .replace('#include <begin_vertex>', `vec3 transformed = (P * vec4(position, 1.)).xyz; vInk = ink; vLie = lie; vHide = hide; vGround = transformed; vOut = objectNormal;
         // The cat sheet spans 20 mm. Flesh.eye's second axis points down.
         if (hide.x == ${CAT_EYE}.0) vLie = (abs(position.xy) - vec2(.026, .253)) * 100.;
         if (hide.x == 3.) vLie.y = -lie.y;
+        vGroom = groom; vRestNormal = normal;
         vRest = position; vFade = texelFetch(uBones, ivec2(${WIDE - 1}, int(row + .5)), 0).x;`)
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\n${LAMP_GLSL}\nuniform sampler2D uNoise; uniform float uWetness; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
+      .replace('#include <common>', `#include <common>\n${LAMP_GLSL}\n${nap}\n${GUARD}\nuniform sampler2D uNoise; uniform float uWetness; varying vec3 vInk, vGround, vOut, vRest; varying vec2 vLie; varying vec4 vHide; varying float vFlight; flat varying float vFade;`)
       .replace('#include <color_fragment>', `${COAT}\ndiffuseColor.rgb = c;`)
       .replace('#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${COAT_LIGHT}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(aRough, .04, 1.);')
@@ -288,7 +313,7 @@ export function skinOf(bones: THREE.Texture) {
       // The ground right below throws back little light.
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectDiffuse *= mix(.42 + .55*vFlight, 1., smoothstep(-1., .35, vOut.y * (gl_FrontFacing ? 1. : -1.))); reflectedLight.indirectSpecular *= specularReturn;')
   }
-  look.customProgramCacheKey = () => 'animals-coat-v3'
+  look.customProgramCacheKey = () => 'animals-coat-v4'
   const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide })
   depth.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms)

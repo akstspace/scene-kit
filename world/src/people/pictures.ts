@@ -9,6 +9,8 @@ import { pictureUrl } from '../textures/load'
 const files = import.meta.glob('../textures/people/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
 const panels = import.meta.glob('../textures/portrait/detail/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
 const eyelids = import.meta.glob('../textures/portrait/lids/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
+const smiles = import.meta.glob('../textures/portrait/smile/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
+const complexions = import.meta.glob('../textures/portrait/albedo/*.webp', { eager: true, query: '?inline', import: 'default' }) as Record<string, string>
 
 // The fourth channel is a dye mask. Premultiplication loses the colour of
 // individual hairs, eyelashes and nostrils wherever that mask reaches zero.
@@ -97,14 +99,16 @@ export class Pics {
         const url = files[`../textures/people/${pic}-${kind}.webp`]
         return Promise.all([kind === 'head' ? chart(url, image) : image(url),
           kind === 'head' ? image(panels[`../textures/portrait/detail/${pic}.webp`]) : undefined,
-          kind === 'head' ? image(eyelids[`../textures/portrait/lids/${pic}.webp`]) : undefined])
+          kind === 'head' ? image(eyelids[`../textures/portrait/lids/${pic}.webp`]) : undefined,
+          kind === 'head' ? image(smiles[`../textures/portrait/smile/${n}.webp`]) : undefined,
+          kind === 'head' ? image(complexions[`../textures/portrait/albedo/${n}.webp`]) : undefined])
       }))
       try {
         if (!wanted()) return
         this.paint(gl, stack, todo.map(({ n, l }, i) => {
           const head = kind === 'head', h = HEADS[n]
           const set = head ? { ...h.paint, shave: h.skull ? 2 : h.paint?.shave } : { ...CLOTHES[n].paint, skin: CLOTHES[n].skin }
-          return { img: imgs[i][0], panel: imgs[i][1], lids: imgs[i][2], layer: l, set, head, chart: head ? h.pic : CLOTHES[n].pic }
+          return { img: imgs[i][0], panel: imgs[i][1], lids: imgs[i][2], smile: imgs[i][3], colour: imgs[i][4], layer: l, set, head, chart: head ? h.pic : CLOTHES[n].pic }
         }))
       } finally {
         for (const [img] of imgs) if ('close' in img) img.close()
@@ -112,12 +116,14 @@ export class Pics {
       for (const { n, l } of todo) stack.have[l] = n
     }
   }
-  private paint(gl: THREE.WebGLRenderer, stack: Halves, jobs: { img: HTMLImageElement | ImageBitmap; panel?: HTMLImageElement; lids?: HTMLImageElement; layer: number; set: Paint; head: boolean; chart: string }[]) {
+  private paint(gl: THREE.WebGLRenderer, stack: Halves, jobs: { img: HTMLImageElement | ImageBitmap; panel?: HTMLImageElement; lids?: HTMLImageElement; smile?: HTMLImageElement; colour?: HTMLImageElement; layer: number; set: Paint; head: boolean; chart: string }[]) {
     if (!jobs.length) return
     const was = gl.getRenderTarget(), auto = gl.autoClear
     gl.autoClear = false
     const picture = (img: HTMLImageElement | ImageBitmap) => { const t = new THREE.Texture(img); t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = false; t.flipY = false; t.needsUpdate = true; return t }
     const pics = jobs.map(({ img }) => picture(img)), detail = jobs.map(({ panel }) => panel && picture(panel)), margins = jobs.map(({ lids }) => lids && picture(lids))
+    const arches = jobs.map(({ smile }) => smile && picture(smile))
+    const portraits = jobs.map(({ colour }) => colour && picture(colour))
     for (const [k, rt] of [stack.y, stack.c].entries()) {
       rt.texture.generateMipmaps = false
       jobs.forEach(({ layer, set, head, chart }, i) => {
@@ -125,6 +131,8 @@ export class Pics {
         u.map.value = pics[i]; u.uPart.value = k; u.uHead.value = head ? 1 : 0; u.uSize.value.set(...(head ? PICS.head : PICS.cloth))
         u.uRelief.value = detail[i] ?? pics[i]
         u.uMargins.value = margins[i] ?? pics[i]
+        u.uSmile.value = arches[i] ?? pics[i]
+        u.uPortrait.value = portraits[i] ?? pics[i]
         u.uWrap.value = chart === 'woman-hijab'
         u.uHelmet.value = chart === 'man-worker'
         u.uEar.value = !!(head && bodyOf(chart).ear)
@@ -132,6 +140,7 @@ export class Pics {
         u.uCleanJaw.value = head && !['man-worker','man-casual','man-polo','man-coat','man-tourist','man-shirt','woman-hijab'].includes(chart)
         u.uOpenShirt.value = !head && chart === 'man-casual'
         u.uCrew.value = !head && chart === 'woman-jogger'
+        u.uShort.value = !head && (chart === 'woman-sari' || chart === 'man-tourist')
         u.uMend.value = set.mendSleeve ? 1 : 0
         u.uSkin.value.set(...(set.skin ?? [0.6, 0.3, 0.2])); u.uShave.value = set.shave ?? 0; u.uMono.value.set(...(set.mono ?? [0, 0])); u.uKeep.value.set(...(set.keep ?? [0, 0, 0])); u.uQuilt.value = set.quilt ?? 0; u.uFlat.value.set(...(set.flat ?? [0, 0])); u.uMake.value.set(...(set.make ?? [0, 0, 0, 0]))
         if (i === jobs.length - 1) rt.texture.generateMipmaps = true
@@ -139,8 +148,9 @@ export class Pics {
         gl.render(quad, flat)
       })
     }
-    for (const t of [...pics, ...detail, ...margins]) t?.dispose()
-    copy.uniforms.map.value = copy.uniforms.uRelief.value = copy.uniforms.uMargins.value = null
+    for (const t of [...pics, ...detail, ...margins, ...arches, ...portraits]) t?.dispose()
+    copy.uniforms.uPortrait.value = null
+    copy.uniforms.map.value = copy.uniforms.uRelief.value = copy.uniforms.uMargins.value = copy.uniforms.uSmile.value = null
     gl.setRenderTarget(was)
     gl.autoClear = auto
   }
@@ -167,7 +177,8 @@ const copy = new THREE.ShaderMaterial({
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
   // Rendered as is: row 0 of the target is the top of the picture, the way shape.ts lays out its texture coordinates.
   fragmentShader: /* glsl */ `
-    uniform sampler2D map, uRelief, uMargins; uniform float uPart, uHead, uShave, uQuilt, uMend; uniform vec3 uSkin, uKeep; uniform vec2 uSize, uMono, uFlat; uniform vec4 uMake; uniform bool uWrap, uHelmet, uEar, uTail, uOpenShirt, uCrew, uCleanJaw; varying vec2 vUv;
+    uniform sampler2D uSmile, uPortrait;
+    uniform sampler2D map, uRelief, uMargins; uniform float uPart, uHead, uShave, uQuilt, uMend; uniform vec3 uSkin, uKeep; uniform vec2 uSize, uMono, uFlat; uniform vec4 uMake; uniform bool uWrap, uHelmet, uEar, uTail, uOpenShirt, uCrew, uShort, uCleanJaw; varying vec2 vUv;
     vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
     vec3 gam(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -321,7 +332,29 @@ const copy = new THREE.ShaderMaterial({
         float cheeks = (1. - smoothstep(120., 151., abs(face.x))) * smoothstep(106., 131., face.y) * (1. - smoothstep(435., 470., face.y));
         float weight = cheeks * smoothstep(.27, .45, t.a);
         if (uHelmet) weight *= smoothstep(199.,218.,face.y);
-        t.rgb *= 1. + clamp(detail, -.33, .29) * weight * (.51 + .1 * lips);
+        // The 21 registered colour panels have straight alpha. The old
+        // chart's alpha is the dye mask; replacing it would dye skin as hair.
+        // Rows above the brow cover more skin than rows below it. Compress
+        // the registered fibres vertically to keep the upper brow from
+        // stretching up the forehead. Protect glasses, the bindi and the lid.
+        float arch = smoothstep(28.,80.,abs(face.x)) - smoothstep(84.,122.,abs(face.x));
+        float browBand = smoothstep(119.,148.,face.y)*(1.-smoothstep(181.,207.,face.y))
+          * smoothstep(9.,23.,abs(face.x))*(1.-smoothstep(113.,138.,abs(face.x)));
+        // Bound the offset through the change of grid density so the lower
+        // edge never doubles back on itself. Let the brow arc carry across
+        // the break instead of ending in a straight line above the lash bed.
+        float row = face.y - 174.;
+        float offset = 1.8 + 1.75*arch + 9.*tanh(row*(row<0. ? .074 : .027));
+        // A single row spans the last part of the gap under the hard hat.
+        // Remap the upper hairs out of it and into the denser brow rings.
+        if (uHelmet) {
+          float scale = uShave > 1. ? .33 : .78;
+          offset = mix(offset,-1.7 + 11.*tanh((row-1.)*.145),scale);
+        }
+        vec2 colourUV = sampleUV + vec2(0., browBand*offset/448.);
+        vec4 portrait = texture2D(uPortrait, colourUV);
+        t.rgb = mix(t.rgb, portrait.rgb, portrait.a);
+        t.rgb *= 1. + clamp(detail, -.33, .29) * weight * (.51 + .1 * lips) * (1.-.56*portrait.a);
         if (uShave > 0. && px.y < 544.) {
           // Sample this actor's complexion, then feather down to the brow and
           // around the temples. The source helmet has no usable hair matte.
@@ -333,7 +366,8 @@ const copy = new THREE.ShaderMaterial({
           float hair = 1. - smoothstep(line - fade, line + fade, px.y);
           // In profile the old hard hat's strap extends down the nape, well
           // below the sideburns. Blend it out into this same scalp sample.
-          if (helmet) hair = max(hair, smoothstep(189.,230.,abs(face.x)) * (1. - smoothstep(449.,508.,px.y)));
+          // All shaven variants need the nape cleared down to the neckline.
+          hair = max(hair, smoothstep(189.,230.,abs(face.x)) * (1. - smoothstep(449.,508.,px.y)));
           if (helmet) hair = max(hair, smoothstep(105.,139.,abs(face.x)) * (1.-smoothstep(325.,386.,px.y)) * smoothstep(.72,.93,t.b));
           vec3 bare = tone * (.966 + .028 * noise(px * .18) - .07*rear) - .018 * hash(floor(px * .7));
           if (helmet) bare *= 1. + .33*detail*smoothstep(31.,65.,face.y)*(1.-smoothstep(138.,151.,face.y))*(1.-rear);
@@ -358,18 +392,13 @@ const copy = new THREE.ShaderMaterial({
             base *= .976 - .16*hollow + .046*(noise(px*.48)-.5);
             base *= 1. + .45*detail*smoothstep(200.,221.,y);
             if (uShave == 0.) base *= .8 + .2*smoothstep(148.,173.,y);
-            // Remap the registered hairs along a shallow arch. Only dark
-            // strands within the brow contribute pigment; discard the broad
-            // triangular shadow and the bright halo in the relief panel.
-            float arch = smoothstep(20.,88.,x);
-            // Rows just above 174 cover more than twice as much skin as
-            // those below it. Keep a tapered, low arch over that boundary.
-            float d = y - (182. - 6.*arch + 11.*tail + .85*side);
-            float src = 183. - 18.*arch + 17.*tail + 1.48*d;
-            float fibre = textureLod(uRelief,vec2(sampleUV.x,(src-32.)/448.),0.).r;
-            float brow = smoothstep(13.,31.,x)*(1.-smoothstep(88.,121.,x))*(1.-smoothstep(4.,11.-4.*tail,abs(d)));
-            float ink = brow * (.21 + .68*(1.-smoothstep(.01,.47,fibre)));
-            t = mix(t,vec4(mix(base,vec3(.164,.112,.098),ink),.5),forehead);
+            // Both colour panels carry a separate brow, including the fine
+            // hairs above the old helmet boundary. Apply the registered matte
+            // after cleaning the forehead so shaving cannot erase the arch.
+            float brow = smoothstep(153.,165.,y)*(1.-smoothstep(192.,212.,y));
+            float shade = uShave == 0. ? .82+.18*smoothstep(150.,179.,y) : 1.;
+            vec3 strands = mix(base,portrait.rgb*shade,brow*portrait.a);
+            t = mix(t,vec4(strands,.5),forehead);
           }
           if (uShave == 0. && y > 135. && y < 448.) {
             // Carry the brim continuously into the shell. Below its rear
@@ -397,6 +426,20 @@ const copy = new THREE.ShaderMaterial({
         }
       }
       if (uHead < .5) {
+        // The crew-neck source includes a second, hanging flap from the
+        // torso at the inside sleeve. Continue the turned hem around the arm
+        // and use the neighbouring bare upper arm immediately below it.
+        if ((uCrew || uShort) && px.x > 864. && px.y > 136. && px.y < 211.) {
+          float blend = smoothstep(136.,148.,px.y)*(1.-smoothstep(185.,211.,px.y));
+          vec4 knit = texture2D(map,vec2(974.+.39*(px.x-944.),min(151.,px.y+1.))/uSize);
+          vec4 arm = texture2D(map,vec2(976.+.39*(px.x-944.),179.+.36*(px.y-155.))/uSize);
+          // The folded-under ring is chart row 154. Let the binding wrap
+          // under that ring, before the next row reaches the bare arm.
+          float skin = smoothstep(155.,157.,px.y);
+          knit.rgb *= (.95+.065*noise(px*.38))*(1.-.26*smoothstep(151.,155.,px.y));
+          arm.rgb *= .74+.26*smoothstep(153.,178.,px.y);
+          t = mix(t,mix(vec4(knit.rgb,1.),vec4(arm.rgb,.5),skin),blend);
+        }
         // The crew-neck photo crops the opening at a vertical edge on both
         // shoulders. Continue the curved binding up to the back of the neck.
         if (uCrew && px.x < 640. && px.y < 48.) {
@@ -454,6 +497,14 @@ const copy = new THREE.ShaderMaterial({
       // On heads the fourth channel is free. Pack the two pairs of moving
       // lid margins into it, with no extra sampler or texture array on stage.
       float extra = uHead > .5 ? texture2D(uMargins, vUv / vec2(.6,.2)).r : 0.;
+      // Three colour strips in the unused part of head alpha, one per
+      // channel. Clamp at the borders for a 16 px gutter around each.
+      if (uHead > .5 && px.y >= 160.) {
+        float strip = floor((px.y - 160.) / 144.);
+        vec2 st = (px - vec2(32.,184. + 144.*strip)) / vec2(256.,96.);
+        vec3 arch = textureLod(uSmile,clamp(st,0.,1.),0.).rgb;
+        extra = strip < 1. ? arch.r : strip < 2. ? arch.g : arch.b;
+      }
       if (uHead < .5) {
         // Skin among the clothes: neither dyed cloth nor far from the colour of this person's face.
         vec3 q = lin(t.rgb) / max(uSkin, vec3(.01)); float hi = max(q.r, max(q.g, q.b)), lo = min(q.r, min(q.g, q.b));
@@ -466,6 +517,8 @@ const copy = new THREE.ShaderMaterial({
 copy.uniforms.uMend = { value: 0 }
 copy.uniforms.uRelief = { value: null }
 copy.uniforms.uMargins = { value: null }
+copy.uniforms.uSmile = { value: null }
+copy.uniforms.uPortrait = { value: null }
 copy.uniforms.uHelmet = { value: false }
 copy.uniforms.uWrap = { value: false }
 copy.uniforms.uEar = { value: false }
@@ -473,4 +526,5 @@ copy.uniforms.uTail = { value: false }
 copy.uniforms.uCleanJaw = { value: false }
 copy.uniforms.uOpenShirt = { value: false }
 copy.uniforms.uCrew = { value: false }
+copy.uniforms.uShort = { value: false }
 quad.material = copy

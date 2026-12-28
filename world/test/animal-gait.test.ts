@@ -33,6 +33,16 @@ for (const id of ANIMALS) it(`${id}: additive poses replay exactly across cycle 
   expect(left.every((x,j)=>Math.abs(x-right[j]) < .0001)).toBe(true)
 })
 
+it('keeps the rolling hock continuous when the cat starts to fold its legs', () => {
+  const {rig} = animal('cat')
+  const standing = sample(rig,.16), tucking = sample(rig,.16,1e-6)
+  for (const i of [2,3]) {
+    const foot = 12*(B.legs+i*3+2)
+    expect(Math.abs(standing[foot+6])).toBeGreaterThan(.1)
+    for (let j=0;j<12;j++) expect(Math.abs(standing[foot+j]-tucking[foot+j])).toBeLessThan(.0001)
+  }
+})
+
 it('keeps mirrored wing pivots paired throughout takeoff and landing', () => {
   for (const id of ANIMALS) {
     const {rig} = animal(id)

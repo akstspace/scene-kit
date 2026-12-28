@@ -64,6 +64,8 @@ export function flow(rings: Ring[], n: number, at?: number[]): Cut[] {
 
 interface Limb { whole?: boolean; c: Cut[]; T: V3[]; S: V3[]; U: V3[]; box: number[]; from: number; to: number; k: number }
 interface LimbOpts {
+  /** Feather chart starts on the keel and wraps behind the folded wings. */
+  breast?: boolean
   /** Sections along it and corners around it */ n?: number; m?: number; /** Own places for the sections, 0..1 */ at?: number[]
   bone: number | Hold; paint: Paint; /** Width of the blend with other limbs, metres; 0 keeps it as it is */ k?: number
   /** Stays complete under the others: a trunk whose legs swing away from it */ whole?: boolean
@@ -79,6 +81,7 @@ export class Flesh {
   private uv: [number, number][] = []
   /** Where the shaft of a feather runs, metres across it */ private mid: number[] = []
   /** How far a place is into the blend between two limbs, 0..1 */ private soft: number[] = []
+  private profiles: {base:number; rows:number; cols:number}[] = []
   private paints: { from: number; to: number; paint: Paint }[] = []
   /** 1 near, 0.3 far */
   constructor(readonly q = 1) {}
@@ -113,7 +116,8 @@ export class Flesh {
       U.push(up); S.push([1, 0, 0]); T.push([0, -up[2], up[1]])
     }
     // Keep the authored contours intact beneath the moving thighs at both levels of detail.
-    return this.loft(c, T, S, U, far ? 8 : 24, { ...o, k: 0, cap: [true, true] })
+    this.profiles.push({base:this.pos.length/3,rows:c.length,cols:far ? 9 : 25})
+    return this.loft(c, T, S, U, far ? 8 : 24, { ...o, k: 0, cap: [true, true], breast:true })
   }
 
   private loft(c: Cut[], T: V3[], S: V3[], U: V3[], m: number, o: LimbOpts) {
@@ -124,10 +128,12 @@ export class Flesh {
       if (i) s += Math.hypot(q[0] - c[i - 1][0], q[1] - c[i - 1][1], q[2] - c[i - 1][2])
       const [x, y, z, w, up, dn, e] = q, u = i / (n - 1)
       for (let j = 0; j <= m; j++) {
-        // Corners start at the belly, so the join in the pattern stays out of sight.
-        const v = (j / m) * 2 - 1, a = v * Math.PI, ca = Math.cos(a), sa = Math.sin(a), f = e === 2 ? 1 : (Math.abs(ca) ** e + Math.abs(sa) ** e) ** (-1 / e)
+        // Keep paint in its authored angular frame. On a standing bird the
+        // belly seam is in plain view, so start that ring on the back instead.
+        const chart = (j / m) * 2 - 1, v = o.breast ? chart + (chart < 0 ? 1 : -1) : chart
+        const a = v * Math.PI, ca = Math.cos(a), sa = Math.sin(a), f = e === 2 ? 1 : (Math.abs(ca) ** e + Math.abs(sa) ** e) ** (-1 / e)
         const p = sa * f * w, r = ca * f * (ca > 0 ? up : dn), P: V3 = [x + S[i][0] * p + U[i][0] * r, y + S[i][1] * p + U[i][1] * r, z + S[i][2] * p + U[i][2] * r]
-        this.vert(P, [0, 1, 0], s, (v * Math.PI * (w + (up + dn) / 2)) / 2, u, v, hold(P[0], P[1], P[2], u), o.k === 0 ? -1 : id)
+        this.vert(P, [0, 1, 0], s, (chart * Math.PI * (w + (up + dn) / 2)) / 2, u, v, hold(P[0], P[1], P[2], u), o.k === 0 ? -1 : id)
       }
     })
     const row = m + 1
@@ -291,6 +297,19 @@ export class Flesh {
       this.hide[i * 4] = d.cover; this.hide[i * 4 + 1] = d.size; this.hide[i * 4 + 2] = d.rough;
       // Hair of two limbs runs in different directions, so it is made to disappear where they meet.
       this.hide[i * 4 + 3] = d.cover === COVER.fur ? 1 - 0.9 * (this.soft[i] ?? 0) : d.cover === COVER.vane ? this.mid[i] ?? 0 : d.sheen
+    }
+    // Integrate feather rows along the actual skin. Dividing the distance
+    // from the bill by the *current* feather size made the chart reverse
+    // where the breast broadens and the neck feathers become longer.
+    for (const {base,rows,cols} of this.profiles) for (let j=0; j<cols; j++) {
+      let phase = 0
+      for (let r=1; r<rows; r++) {
+        const i = base+r*cols+j, a = 3*i, b = 3*(i-cols), p = this.pos
+        const arc = Math.hypot(p[a]-p[b], p[a+1]-p[b+1], p[a+2]-p[b+2])
+        const dim = this.hide[4*i+1], prev = this.hide[4*(i-cols)+1]
+        phase += arc / Math.max(.0001,.5*(dim+prev))
+        this.at[2*i] = phase * dim
+      }
     }
     // Leave out what no triangle uses any more.
     const to = new Int32Array(n).fill(-1)

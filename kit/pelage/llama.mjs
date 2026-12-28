@@ -25,7 +25,7 @@ export default function llama(x, y, h, tint) {
   const ear = ramp(side,.2,.29)*ramp(h,5.39,5.63)
   const tip = ear*ramp(h,5.63,5.83)
 
-  const shade = 1 + fleece*(.22*flank+.09*locks) - .24*spine + .46*bib - .27*nape
+  const shade = 1 + fleece*(.22*flank+(.09-.065*ramp(h,3.2,3.8))*locks) - .24*spine + .46*bib - .27*nape
     - .19*socks - .33*dust - .39*orbit + .12*blaze - .49*muzzle - .46*tip
   const warmth = .08 + .18*fleece + .24*dust + .22*ear + .14*orbit
   tint.r *= shade*(1+.29*warmth)

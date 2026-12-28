@@ -1,8 +1,72 @@
+import { RESIDUALS } from './likeness'
+
 // Neutral lid landmarks traced on the original head charts. Both eyes use
 // the same measurements, in millimetres after applying the local chart scale.
-// The final column controls pigment density from hazel to very dark brown.
+// The final column controls the neutral pupil size.
 type Eye = readonly [halfWidth: number, upper: number, lower: number, tilt: number,
-  fold: number, irisRadius: number, outerDrop: number, pigment: number]
+  fold: number, irisRadius: number, outerDrop: number, dilation: number]
+
+/** Linear RGB response of the iris fibres and warmth of the inner ring.
+ * Fit to the mid-iris in diffuse light. The head, including each shared-chart
+ * variant, owns this colour. The same values follow both eyes through a turn. */
+export const IRIDES: Record<string, readonly [red: number, green: number, blue: number, warmth: number]> = {
+  beard:          [.49,.333,.248,.14],
+  'man-casual':   [.417,.293,.255,.09],
+  'man-coat':     [.77,.88,1.04,.04],
+  'man-hoodie':   [.183,.137,.129,.07],
+  'man-kurta':    [.445,.303,.269,.12],
+  'man-polo':     [.397,.288,.256,.11],
+  'man-shirt':    [.838,.781,.582,.22],
+  'man-suit':     [.601,.471,.325,.12],
+  'man-tourist':  [.25,.15,.12,.09],
+  'man-worker':   [.127,.095,.077,.06],
+  monk:           [.335,.285,.266,.08],
+  shorn:          [.628,.626,.482,.19],
+  'woman-blazer': [.255,.219,.209,.07],
+  'woman-denim':  [.711,.893,1.134,.025],
+  'woman-dress':  [.804,.887,.653,.17],
+  'woman-elder':  [.481,.479,.445,.11],
+  'woman-hijab':  [.402,.329,.285,.08],
+  'woman-jogger': [.227,.167,.147,.06],
+  'woman-kurti':  [.331,.224,.205,.07],
+  'woman-sari':   [.465,.339,.312,.13],
+  'woman-trench': [.286,.197,.183,.06],
+}
+
+// Changes to aperture width, canthal tilt and lid midpoint in mm. Shift
+// skin around the globe, keeping the pupil centres registered to the face.
+const corners: Record<string, readonly [width: number, tilt: number, down: number]> = {
+  beard: [.8,.1,.15], 'man-casual': [.2,-.9,.9], 'man-coat': [-.3,-.6,.75],
+  'man-hoodie': [0,0,.55], 'man-kurta': [-.9,-.3,.35], 'man-polo': [-.4,.6,.55],
+  'man-shirt': [1.3,-.1,.4], 'man-suit': [.5,.3,.2], 'man-tourist': [0,0,0],
+  'man-worker': [-.2,-1.4,.3], monk: [-.4,-.5,.1], shorn: [0,-.5,.45],
+  'woman-blazer': [-1.9,-1.3,.1], 'woman-denim': [.4,-.1,.15], 'woman-dress': [-.1,0,.55],
+  'woman-elder': [-.8,-.3,-.4], 'woman-hijab': [1.2,-.6,.45], 'woman-jogger': [1.3,.5,.6],
+  'woman-kurti': [1,.1,.85], 'woman-sari': [0,.6,.6], 'woman-trench': [-.3,0,.55],
+}
+
+// Vertical residuals at the upper and lower margins (average of three
+// landmarks around each pupil), in nominal mm, positive towards the chin.
+// Leave covered eyes alone. A low upper margin can coexist with a low rim.
+const margins: Record<string, readonly [top: number, bottom: number]> = {
+  beard:[.10,.04], 'man-casual':[1.24,.27], 'man-coat':[1.09,-.15],
+  'man-hoodie':[.67,.26], 'man-kurta':[.62,.15], 'man-polo':[.44,.50],
+  'man-shirt':[.05,.57], 'man-suit':[-.22,.16], 'man-tourist':[0,0],
+  'man-worker':[.71,-.35], monk:[-.12,-.03], shorn:[.72,.32],
+  'woman-blazer':[.87,-.21], 'woman-denim':[.15,-.05], 'woman-dress':[.26,.70],
+  'woman-elder':[-.18,-.12], 'woman-hijab':[.76,.28], 'woman-jogger':[.60,.68],
+  'woman-kurti':[.96,.70], 'woman-sari':[.70,.10], 'woman-trench':[.64,.59],
+}
+
+/** Share one fitted opening between the socket mesh and moving eyelids. */
+export function fittedEyes(chart: string, id?: string): Eye {
+  const eyes = EYES[chart]
+  if (!id) return eyes
+  const [radius, upper, lower, tilt, ...rest] = eyes, gap = RESIDUALS[id][5]
+  const [width, slope, down] = corners[id], [top, bottom] = margins[id]
+  return [radius + .38*width, upper + .44*gap - .65*down - .62*top,
+    lower + .26*gap + .65*down + .62*bottom, tilt + .34*slope, ...rest]
+}
 
 /** Blink centred on the first fully shut instant. A short hold ensures
  * complete closure even when the peak falls between two frames at 24 fps. */
@@ -40,3 +104,49 @@ export const EYES: Record<string, Eye> = {
   'woman-sari':   [15.5, 4.9, 4.0, -.32, 4.0, 6.16, 1.3, .95],
   'woman-trench': [14.1, 4.1, 3.7,  .78, 2.1, 6.06,  .7, .81],
 }
+
+// First pair: fullness of the upper arc and temporal bias of the lower
+// margin, estimated on the original head charts. Last pair: row of the
+// central lid crease in the two 64-row upper strips, in atlas order.
+// A hooded eye can have its crease twice as close to the lashes.
+export const ARCS: Record<string, readonly [number, number, number, number]> = {
+  'man-casual':   [.32, .20, 25, 25],
+  'man-coat':     [.12, .28, 32, 32],
+  'man-hoodie':   [.08, .27, 17, 19],
+  'man-kurta':    [.24, .12, 17, 25],
+  'man-polo':     [.13, .22, 23, 23],
+  'man-shirt':    [.24, .15, 18, 18],
+  'man-suit':     [.15, .16, 14, 27],
+  'man-tourist':  [.16, .21, 22, 26],
+  'man-worker':   [.06, .23, 33, 30],
+  'woman-blazer': [.36, .12, 31, 34],
+  'woman-denim':  [.17, .24, 26, 26],
+  'woman-dress':  [.29, .21, 28, 30],
+  'woman-elder':  [.09, .11, 21, 24],
+  'woman-hijab':  [.26, .13, 24, 29],
+  'woman-jogger': [-.14,.28, 26, 26],
+  'woman-kurti':  [.41, .18, 30, 32],
+  'woman-sari':   [.33, .24, 31, 33],
+  'woman-trench': [.04, .11, 19, 23],
+}
+
+/** Shared between the vertex displacement and the colour pass. Distances
+ * in metres, w increases outwards in either eye. Each arc terminates at the
+ * same two canthi. Return upper, lower, neutral upper, horizontal envelope. */
+export const LID_ARC = /* glsl */ `
+  vec4 lidArc(float w, vec4 lids, vec4 optics, vec2 arc, vec4 face, vec4 expr, float nearTarget, float side) {
+    float u = clamp(w,-1.,1.), span = 1.-u*u;
+    float arch = span*(1.+(.68*arc.x-.17)*u*u);
+    float outer = (lids.w+.00019)*u - .00094 - .00029*u*u;
+    float down = max(0.,-face.w), joy = max(0.,expr.y);
+    // The lower margin rounds out behind the tear duct; its low point
+    // lies temporal to the pupil. The upper lid peaks on the nasal side.
+    float lower = span*(1.+.23*u*u+.68*arc.y*u);
+    float lift = joy*(.00102+.00055*smoothstep(.04,.86,expr.x));
+    float bottom = outer + lower*(.00085-lids.z+.00135*expr.w+.00078*face.y+lift+.00052*face.w-.00048*down);
+    float asymmetry = side*clamp((arc.x-arc.y)*.0011,-.00024,.00024);
+    float neutral = outer + arch*(.00088+lids.y+asymmetry-(.00069*optics.z+.00058)*u);
+    float relax = .00008+.00016*smoothstep(.0037,.0054,lids.y);
+    float raised = neutral + arch*(-relax-.00176*expr.w+.00153*face.w-.00057*nearTarget-.00034*joy);
+    return vec4(mix(max(raised,bottom),bottom,face.y),bottom,neutral,span);
+  }`

@@ -12,6 +12,10 @@ export function scalpFinish(body: Pick<Body, 'hair' | 'bareScalp'>) {
   return Math.round(sweep * 255) * 256 + Math.round(alignment * 255)
 }
 
+/** Use both quantized groom bytes, including on near-detail hair cards.
+ * Pale hair is poorly separated from the skin by the chart's dye mask. */
+export const CURL_GROOM = `vec2(${groom.curls.map(v => Math.round(v*255)+'.').join(',')})/255.`
+
 /** The two lip rims stay registered to the photographed seam as the mouth opens.
  * Only the surface changes; keep the person's own pigment, bow and smile lines. */
 export const LIPS = /* glsl */ `

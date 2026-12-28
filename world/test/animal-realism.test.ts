@@ -5,6 +5,7 @@ import { COVER } from '../src/meshes/animals/flesh'
 import { newAct, pose } from '../src/meshes/animals/moves'
 import { CAT_EYE, skinOf } from '../src/meshes/animals/skin'
 import { env } from '../src/world/materials'
+import { guardMap } from '../src/meshes/animals/guard'
 
 function patchedSkin() {
   const { look } = skinOf(new THREE.Texture())
@@ -17,7 +18,9 @@ it('filters the moving coat with the existing mipmapped noise before the populat
   const { vertexShader, fragmentShader: fs, uniforms } = patchedSkin()
   const samplers = (src: string): string[] => src.match(/uniform\s+(?:highp\s+)?sampler\w+\s+[^;]+;/g) ?? []
   expect(samplers(vertexShader)).toEqual(['uniform highp sampler2D uBones;'])
-  expect(samplers(fs).filter(s => !samplers(THREE.ShaderLib.standard.fragmentShader).includes(s))).toEqual(['uniform sampler2D uNoise;'])
+  expect(samplers(fs).filter(s => !samplers(THREE.ShaderLib.standard.fragmentShader).includes(s))).toEqual(['uniform sampler2D uGuard;', 'uniform sampler2D uNoise;'])
+  expect(uniforms.uGuard).toBe(guardMap)
+  expect(fs).toContain('guardHair(root/vGroom.x,vRestNormal,fall)')
   expect(uniforms.uNoise).toBe(env.uNoise)
   expect(env.uNoise.value?.minFilter).toBe(THREE.LinearMipmapLinearFilter)
   const footprint = fs.indexOf('qx = dFdx(q)')

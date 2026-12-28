@@ -58,28 +58,49 @@ function ear(f: Flesh, root: [V3, V3], tip: V3, cup: V3, skin: Paint, inside: nu
   f.both(() => { const r = [0, 0.3, 0.6, 0.85, 1].map(row); f.sheet(r, B.head, (d) => { d.cover = fur; d.size = 0.02; skin(d) }); f.sheet(r.map((l) => l.map((p) => p.map((v, k) => v + cup[k] * 0.25 - 0) as V3)), B.head, (d) => { ink(d, inside); d.cover = bare; d.rough = 0.8; d.size = 0.02 }) }, other)
 }
 
-/** A shallow cornea bounded by two rising lids. Coordinates in mm on the right cheek. */
-function catEye(f: Flesh, near: boolean, iris: number, main: number, highlight: number) {
-  const steps = near ? 10 : 4
+/** Refine the four facets between the temples. Match the coarse facets at the edges,
+ * with the lower transition below the tabby fork, on the bridge of the nose. */
+function catBrow(f: Flesh, head: Ring[], count: number, skin: Paint) {
+  const cuts = flow(head, count)
+  const rows = cuts.slice(0, 16).map(([, y, z, width, height], i) => {
+    const a = cuts[Math.max(0, i - 1)], b = cuts[i + 1], dz = b[2] - a[2], dy = b[1] - a[1]
+    const length = Math.hypot(dy, dz)
+    return Array.from({ length: 17 }, (_, j): V3 => {
+      const angle = (j - 8) * Math.PI / 32
+      const blend = ease(0, 3, i) * ease(15, 11, i) * ease(8, 5, Math.abs(j - 8))
+      const chord = Math.cos(Math.PI / 16) / Math.cos((j % 4 - 2) * Math.PI / 32)
+      const radius = chord + blend * (1 - chord), lift = 0.00045 * blend - 0.0002
+      const h = (height * radius + lift) * Math.cos(angle)
+      return [(width * radius + lift) * Math.sin(angle), y + h * dz / length,
+        z - h * dy / length - lift * ease(-0.2, -0.231, z)]
+    })
+  })
+  f.sheet(rows, B.head, d => { skin(d); d.cover = fur; d.size = 0.007; d.rough = 0.85 }, true)
+}
+
+/** A rounded lower lid and a slightly hooded upper lid. Coordinates in mm on the right cheek. */
+function catEye(f: Flesh, near: boolean, iris: number, skin: Paint, highlight: number) {
+  const steps = near ? 14 : 4
   const row = (v: number, spread = 0, depth = 0) => Array.from({ length: steps + 1 }, (_, i): V3 => {
-    const u = 2 * i / steps - 1, arch = (1 - u * u) ** 0.74
-    const x = u * (10 + spread), h = v * (0.32 + (v > 0 ? 6.8 - u : 5.8 + u) * arch + spread)
-    return [(26 + x) / 1000, (253 + 0.22 * x + h) / 1000,
-      (-241.2 + 0.61 * x + 0.42 * h + 1.6 * u * u - 3.1 * arch * (1 - v * v) + depth) / 1000]
+    const u = Math.sin(Math.PI * (i / steps - 0.5)), arch = Math.sqrt(1 - u * u)
+    const x = u * (10 + spread), arc = v > 0 ? (6.65 - 0.65 * u) * arch ** 1.16 : (6.8 + 0.3 * u) * arch
+    const h = v * (0.24 + arc + spread * (0.32 + 0.68 * arch))
+    return [(26 + x) / 1000, (253 + 0.12 * x + h) / 1000,
+      (-240.3 + 0.59 * x + 0.42 * h + 1.6 * u * u - 3.6 * arch ** 2 * (1 - v * v) + depth) / 1000]
   })
   f.sheet((near ? [-1, -0.5, 0, 0.5, 1] : [-1, 0, 1]).map(v => row(v)), B.head, d => {
     ink(d, iris); d.cover = CAT_EYE; d.rough = 0.1
   }, true)
   // The outer fold needs to reach further into the coarser planes of the distant skull.
   const lids = [-1, 1].map(v => near
-    ? [row(v), row(v, 1, -0.35), row(v, 3.2, 0.9), row(v, 8, 10)]
+    ? [row(v), row(v, 0.46, 0.04), row(v, 1.8, 0.62), row(v, 4.5, 2.25), row(v, 8, 8)]
     : [row(v), row(v, 2.6, 0.9), row(v, 7, 19)])
   const edge: Paint = d => {
-    d.cover = fur; d.size = 0.003
-    ink(d, main)
-    const corner = ease(0.031, 0.038, Math.abs(d.x))
-    ink(d, highlight, (1 - corner) * (d.y > 0.253 ? 0.32 : 0.6))
-    ink(d, 0x211916, Math.max(corner * 0.85, ease(0.64, 0.3, d.u)))
+    // Let the cheek and brow markings cross the socket, leaving only a fine dark margin.
+    skin(d); d.cover = fur; d.size = 0.005; d.rough = 0.92
+    const corner = ease(0.032, 0.037, Math.abs(d.x))
+    ink(d, highlight, (1 - corner) * ease(0.253, 0.247, d.y) * 0.28)
+    ink(d, 0x261d19, Math.max(0.66 * corner * (1 - d.u), ease(0.44, 0.12, d.u)))
   }
   f.sheet(lids[0], B.head, edge)
   f.sheet(lids[1], B.head, edge, true)
@@ -89,24 +110,30 @@ function catEye(f: Flesh, near: boolean, iris: number, main: number, highlight: 
 /** The inner bowl and convex back share a rim, narrowing to a rounded tip. */
 function catEar(f: Flesh, near: boolean, main: number, stripe: number) {
   // height, centre, half width, depth along the rim, thickness scale (mm)
-  const sections = [[253, 29, 17, -200, 1], [271, 34, 22, -202, 1], [285, 37, 21, -202, 0.95],
-    [300, 41, 15, -198, 0.74], [312, 44, 8.5, -193, 0.48], [319, 46, 4.5, -189, 0.23], [321, 46, 1.8, -188, 0]]
-  const cols = near ? 10 : 4
+  const sections = [[253, 29, 17, -200, 1], [270, 34, 21, -203, 1], [279, 36, 22.5, -205, 1],
+    [286, 37, 22, -206, 0.94], [294, 39, 19.5, -205, 0.87], [303, 41, 15, -201, 0.74],
+    [312, 44, 10, -196, 0.5], [318, 46, 5.6, -192, 0.29], [321, 47, 1.7, -190, 0]]
+  const cols = near ? 12 : 4
   for (const front of [true, false]) {
     const rows = sections.filter((_, i) => near || i % 2 === 0).map(([y, x, w, z, scale]) =>
       Array.from({ length: cols + 1 }, (_, i): V3 => {
-        const u = 2 * i / cols - 1, bow = Math.sqrt(1 - u * u)
-        const depth = front ? 16 * bow ** 3 - 8 * bow : 16 * bow
-        return [(x + u * w) / 1000, (y - u * w * 0.36) / 1000, (z + u * w * 0.49 + depth * scale) / 1000]
+        // Roll the inner rim forward, with a small fold at the base of the outer margin.
+        const u = Math.sin(Math.PI * (i / cols - 0.5)), bow = Math.sqrt(1 - u * u)
+        const fold = ease(0.56, 1, u) * ease(10, 0, Math.abs(y - 286))
+        const depth = front ? 21 * bow ** 3 - 10 * bow + 3 * u * bow : 18 * bow
+        return [(x + u * w - 2.3 * fold) / 1000, (y - u * w * 0.36 - 2.8 * fold) / 1000,
+          (z + u * w * 0.47 + depth * scale - 4.2 * fold) / 1000]
       }))
     f.sheet(rows, B.head, d => {
       d.cover = fur; d.size = 0.006
-      ink(d, main); ink(d, stripe, 0.85 * ease(0.48, 1, d.u))
+      ink(d, main); ink(d, stripe, 0.84 * ease(0.52, 1, d.u))
       if (front) {
-        const rim = Math.abs(d.v), inside = ease(0.96, 0.61, rim) * ease(0.08, 0.32, d.u) * ease(0.93, 0.62, d.u)
-        ink(d, 0x754640, inside)
-        ink(d, 0xd79c90, inside * ease(0.26, 0.6, d.u + rim * 0.19))
-        ink(d, 0xe7d2b6, 0.38 * ease(0.6, 0.82, rim) * ease(0.75, 0.36, d.u))
+        const rim = Math.abs(d.v), inside = ease(0.81, 0.46, rim) * ease(0.1, 0.3, d.u) * ease(0.94, 0.68, d.u)
+        ink(d, 0x633f38, inside)
+        ink(d, 0xd5988a, inside * ease(0.39, 0.72, d.u + rim * 0.2))
+        const fringe = ease(0.37, 0.69, rim) * ease(1, 0.76, rim) * ease(0.87, 0.38, d.u)
+        d.size += 0.0025 * fringe
+        ink(d, 0xe7d2b6, 0.58 * fringe)
       }
     }, front)
   }
@@ -115,35 +142,41 @@ function catEar(f: Flesh, near: boolean, main: number, stripe: number) {
 /** Continuous lip and whisker pad, tucked under the bridge and into the cheek. */
 function catMuzzle(f: Flesh, pale: number, main: number, nose: number) {
   // Centre height, projection, half width and fullness beside the philtrum (mm).
-  const rows = [[205, -222, 14, 0], [213, -246, 20, 1], [220, -251, 24, 4], [221, -250.5, 25, 4.5],
-    [222, -252, 26, 5], [226, -254, 28, 6], [232, -255, 29, 5], [238, -255, 28, 2.5],
-    [244, -252, 24, 0.5], [250, -244, 20, 0]]
-  f.sheet(rows.map(([y, z, width, pad]) => Array.from({ length: 10 }, (_, i): V3 => {
-    const u = i / 9, bulge = pad * Math.sin(Math.PI * Math.min(1, u * 1.25))
-    return [width * u / 1000, (y + u * u * 2 - 0.56 * bulge) / 1000, (z + u * u * 19 - bulge) / 1000]
-  })), B.head, d => {
+  const rows = [[205, -222, 14, 0], [213, -245, 20, 1], [219, -250, 24, 3], [220, -249.5, 25, 3.5],
+    [221, -251.5, 27, 4.5], [225, -253.5, 30, 7], [228, -254, 32, 8], [231, -254.5, 32, 7.5],
+    [234, -255, 31, 6], [238, -255, 29, 3.5], [243, -252, 25, 1], [249, -244, 21, 0]]
+  const pad = rows.map(([y, z, width, fullness]) =>
+    [0, 0.035, 0.095, 0.17, 0.24, 0.31, 0.38, 0.45, 0.52, 0.59, 0.66, 0.73, 0.8, 0.9, 1].map((u): V3 => {
+      const bulge = fullness * Math.sin(Math.PI * u)
+      return [width * u / 1000, (y + u * u * 3 - 0.46 * bulge) / 1000, (z + 23 * u ** 3 - bulge) / 1000]
+    }))
+  // Bind the whiskers to staggered follicles on the two lobes, from the shorter lower row up.
+  const whiskers = [[5, 6, 54, 197, -251], [5, 9, 63, 206, -243], [6, 5, 76, 213, -256],
+    [6, 8, 77.75, 222, -247], [7, 6, 75, 232, -253], [7, 9, 71, 241, -242], [8, 7, 61, 249, -246]]
+  f.sheet(pad, B.head, d => {
     const x = Math.abs(d.x)
-    d.cover = fur; d.size = 0.003; ink(d, pale)
-    ink(d, main, Math.max(ease(0.015, 0.027, x), ease(0.234, 0.248, d.y)))
-    if (d.u === 1 / 3 || (x < 0.001 && d.y > 0.22 && d.y < 0.233)) ink(d, 0x49332f, ease(0.021, 0.012, x))
+    d.cover = fur; d.size = 0.004; ink(d, pale)
+    ink(d, main, Math.max(ease(0.014, 0.026, x), ease(0.233, 0.247, d.y)))
+    if (d.u === 3 / (rows.length - 1) || (x < 0.001 && d.y > 0.22 && d.y < 0.233)) ink(d, 0x49332f, ease(0.021, 0.012, x))
+    if (whiskers.some(([r, c]) => pad[r][c][0] === x && pad[r][c][1] === d.y)) ink(d, 0x594138, 0.68)
   }, true)
   // The nasal plane tapers into the cleft. Fold its outer edge back around each nostril.
-  const plane = [[229, -254, 2], [231, -258, 4], [233, -260, 6.4], [235, -259.8, 7], [237.5, -257.5, 6.8], [239, -251, 6]]
+  const plane = [[229, -254, 2], [231, -258.5, 4], [233, -261, 6.6], [235, -261, 7], [237.5, -258, 6.8], [239, -251, 6]]
   f.sheet(plane.map(([y, z, w]) => [0, 0.36, 0.62, 0.83, 1].map((u): V3 =>
-    [u * w / 1000, (y + u * u) / 1000, (z + 6 * u ** 4) / 1000])), B.head, d => {
+    [u * w / 1000, (y + u * u) / 1000, (z + 5.2 * u ** 5) / 1000])), B.head, d => {
     d.cover = bare; d.rough = 0.36; d.size = 0.01; ink(d, nose)
     if (d.u === 0.4 || d.u === 0.6) ink(d, 0x251916, ease(0.002, 0.004, Math.abs(d.x)))
   }, true)
-  // Stagger the follicles over the pad. Each whisker sweeps forward, then bends back and down.
-  for (const [x, y, reach, rise, sweep] of [[11, 224, 52, -21, 4], [16, 225, 58, -16, 13],
-    [10, 227, 66, -8, 2], [15, 229, 62.75, -3, 17], [11, 231, 62, 7, 9], [16, 233, 51, 14, 19]]) {
-    f.sheet([0, 0.14, 0.35, 0.6, 0.82, 1].map(t => [-1, 1].map(s => {
-      const r = s * (0.37 - t * 0.27), bow = t * (1 - t)
-      return [(x + t * reach) / 1000, (y + t * rise + 12 * bow + r) / 1000,
-        (-250 + sweep * t - 1.28 * reach * bow + r * 0.6) / 1000] as V3
+  for (const [row, col, x, y, z] of whiskers) {
+    const root = pad[row][col]
+    f.sheet([0, 0.09, 0.22, 0.4, 0.61, 0.82, 1].map(t => [-1, 1].map(s => {
+      // Keep the tip light and wide enough to survive downsampling in profile.
+      const r = s * (0.32 - t * 0.18), bow = t * (1 - t)
+      return [root[0] * (1 - t) + x * t / 1000, root[1] * (1 - t) + (y * t + (x * 0.32 - 7) * bow + r) / 1000,
+        root[2] * (1 - t) + (z * t - 0.55 * x * bow + r * 0.42) / 1000] as V3
     })), B.head, d => {
       d.cover = bare; ink(d, 0x806253)
-      ink(d, 0xe5dac9, ease(0, 0.21, d.u) * ease(1.2, 0.55, d.u))
+      ink(d, 0xe5dac9, ease(0, 0.24, d.u))
     }, true)
   }
 }
@@ -152,58 +185,85 @@ function catMuzzle(f: Flesh, pale: number, main: number, nose: number) {
 export function cat(q: number, coat = 0): Made {
   const main = [0xa2978b, 0xd89556, 0x29282d][coat], pale = [0xe7ddca, 0xffe4bb, 0xeceae3][coat], stripe = [0x39322c, 0x99512a, 0x17171a][coat]
   const nose = [0xac665d, 0xd68375, 0x443035][coat]
+  // A short bridge opens into broad cheekbones; the jaw narrows again at the throat.
+  const headCount = 39, head: Ring[] = [
+    [0, 0.235, -0.248, 0.017, 0.011, 0.019], [0, 0.237, -0.235, 0.036, 0.026, 0.032],
+    [0, 0.239, -0.219, 0.052, 0.044, 0.039], [0, 0.241, -0.197, 0.058, 0.052, 0.041],
+    [0, 0.237, -0.175, 0.051, 0.047, 0.037], [0, 0.224, -0.154, 0.042, 0.042, 0.038],
+    [0, 0.203, -0.127, 0.041, 0.044, 0.046], [0, 0.181, -0.079, 0.046, 0.046, 0.054],
+  ]
+  // Mackerel markings, in mm: start along spine, height of tip, sweep, bow and half width.
+  // The pairs at the shoulder and loin separate as they descend, leaving forks.
+  const bars = [[-143, 161, 17, -8, 12], [-107, 134, 2, -13, 14], [-102, 168, 29, -7, 9],
+    [-71, 122, 18, -10, 11], [-39, 152, 8, 7, 10], [-12, 118, 7, -7, 14], [21, 166, 2, 8, 9],
+    [51, 125, -13, 6, 12], [55, 144, 16, 11, 10], [92, 111, 21, 9, 17], [133, 136, 19, 4, 16]]
   const skin: Paint = (d) => {
     ink(d, main)
     const x = Math.abs(d.x), { y, z } = d
     if (z > 0.19) {
-      const bands = Math.cos(30 * d.u + 0.55 * Math.cos(13 * d.u) + d.x * 23)
-      ink(d, stripe, Math.max(ease(0.04, 0.74, bands), ease(0.86, 0.94, d.u)))
+      const bands = Math.cos(30 * d.u + 0.78 * Math.cos(13 * d.u) + d.x * 36 + d.ny * 0.27)
+      ink(d, stripe, Math.max(ease(0.3 - 0.4 * d.u, 0.78, bands), ease(0.86, 0.94, d.u)))
       return
     }
     const face = ease(-0.154, -0.19, z), chin = face * ease(0.244, 0.218, y + x * 0.45)
     const bib = ease(-0.06, -0.143, z) * ease(0.225, 0.183, y) * ease(0.045, 0.02, x)
     const belly = ease(0.164, 0.111, y) * ease(0.094, 0.049, Math.abs(z)) * ease(-0.15, -0.78, d.ny)
-    d.size -= 0.004 * Math.max(face, ease(0.11, 0.04, y))
+    d.size = 0.009 - Math.max(0.002 * face, 0.004 * ease(0.11, 0.04, y))
     if (coat === 2) {
       const blaze = ease(-0.218, -0.239, z) * ease(0.268, 0.256, y + x * 1.3)
       const sock = (z < 0 ? 0.039 : 0.057) + d.x * 0.14
       ink(d, pale, Math.max(chin, blaze, bib, belly, ease(sock + 0.006, sock - 0.004, y)))
       return
     }
-    // Narrow, uneven bars branch off the spine, curling back around the ribs.
-    const spine = ease(0.021, 0.005, x) * ease(0.202, 0.23, y)
-    const bend = 1.3 * Math.sin(y * 32 + z * 12) + 0.74 * Math.sin(z * 51 + d.x * 7)
-    const taper = Math.sin(z * 79 + d.x * 12)
-    const bars = Math.cos(z * 123 + bend + d.x * 5 + taper * Math.sin(y * 65 + z * 17))
-    const flank = 0.86 * ease(0.15, 0.85, bars) * ease(0.139 + 0.028 * taper, 0.202, y)
-    const legs = ease(0.085, 0.125, Math.abs(z - 0.012)) * ease(0.152, 0.109, y)
-    const cuffs = ease(0.1, 0.84, Math.cos(y * 151 + z * 25)) * legs
-    // A fork over each brow and two lines receding from the outer corner of the eye.
-    const brow = ease(0.253, 0.266, y) * ease(0.011, 0.003, Math.abs(x - 0.016 - (y - 0.266) * 0.42))
-    const cheek = ease(0.026, 0.038, x) * ease(0.27, 0.255, y) * ease(0.216, 0.232, y)
-    const sweep = ease(0.05, 0.8, Math.cos((y - 0.253) * 324 - (z + 0.227) * 65))
-    const marks = Math.max(brow, cheek * sweep, spine * ease(0.253, 0.265, y))
-    ink(d, stripe, (1 - face) * Math.max(spine, flank, cuffs) + face * marks)
+    const X = 1000 * x, Y = 1000 * y, Z = 1000 * z
+    if (face < 1) {
+      const spine = ease(18, 5, X) * ease(206, 232, Y)
+      const leg = ease(67, 102, Math.abs(Z - 12)) * ease(146, 98, Y)
+      const cuffs = ease(0.18, 0.9, Math.cos(y * 153 + z * 31 + Math.sin(x * 138))) * leg
+      // Broader, softer bands where the moving haunch overlaps the finer rib cage mesh.
+      const hip = ease(47, 98, Z) * ease(23, 55, X)
+      let flank = 0
+      for (const [start, tip, sweep, bow, width] of bars) {
+        if (Y < tip || Math.abs(Z - start) > 54) continue
+        const t = ease(238, tip, Y), arc = 4 * t * (1 - t)
+        const centre = start + sweep * t + bow * arc + (3 - 2 * hip) * Math.sin(y * 124 + start + d.x * 21)
+        const band = ease(width * (1.35 - 0.33 * t) + 5 * hip, 0, Math.abs(Z - centre))
+        flank = Math.max(flank, band * ease(tip, tip + 42, Y))
+      }
+      ink(d, stripe, (1 - face) * Math.max(0.88 * spine, (0.8 - 0.32 * hip) * flank, 0.68 * cuffs))
+    }
+    if (face > 0) {
+      // Distance up the sloping forehead from the bridge. The central notch of the M
+      // splits into two narrow tracks that run back between the ears.
+      const s = 0.6 * (Y + Z - 16), fork = ease(5, 19, s)
+      const inner = ease(7.4, 0.6, Math.abs(X - 9 * fork - 1.3 * Math.sin(s * 0.24))) * ease(-2, 13, s) * ease(244, 258, Y)
+      const outer = ease(8, 0.8, Math.abs(X - 15 - 8 * ease(14, 33, s) + 3 * Math.sin(0.14 * s))) * ease(254, 271, Y)
+      const temple = ease(9, 0.6, Math.abs(X - 31 - 0.27 * (s - 15))) * ease(260, 279, Y)
+      const brow = 0.82 * Math.max(inner, outer, temple) * ease(-158, -198, Z)
+      // Two trailing lines follow the cheekbone, separated by a pale band below the eye.
+      const trail = ease(-238, -181, Z), cheek = ease(29, 42, X) * ease(-158, -198, Z)
+      const upper = ease(8, 2, Math.abs(Y - 254 - 11 * trail))
+      const lower = ease(9, 2, Math.abs(Y - 239 + 6 * Math.sin(trail * 4)))
+      ink(d, pale, face * (0.32 * ease(25, 5, X) * ease(259, 240, Y) + 0.42 * cheek * ease(10, 1, Math.abs(Y - 246))))
+      ink(d, stripe, face * Math.max(brow, cheek * Math.max(0.9 * upper, lower * 0.81)))
+    }
     ink(d, pale, Math.max(chin, bib * 0.72, belly * 0.65, ease(0.044, 0.022, y) * 0.88))
   }
   return beast(q, {
-    n: [30, 25, 20], curlTail: true,
+    n: [49, headCount, 23], curlTail: true, head,
     // Deep rib cage, soft belly rising into the flank and a rounded croup.
     trunk: [[0, 0.178, -0.15, 0.03, 0.036, 0.035], [0, 0.177, -0.114, 0.05, 0.057, 0.062],
       [0, 0.174, -0.066, 0.058, 0.062, 0.07], [0, 0.171, -0.012, 0.059, 0.062, 0.067],
       [0, 0.174, 0.037, 0.055, 0.06, 0.07], [0, 0.181, 0.083, 0.049, 0.058, 0.064],
       [0, 0.183, 0.122, 0.056, 0.058, 0.062], [0, 0.18, 0.161, 0.046, 0.048, 0.051], [0, 0.18, 0.181, 0.019, 0.023]],
-    // A short bridge opens into broad cheekbones; the jaw narrows again at the throat.
-    head: [[0, 0.235, -0.248, 0.017, 0.011, 0.019], [0, 0.237, -0.235, 0.036, 0.026, 0.032],
-      [0, 0.239, -0.219, 0.052, 0.044, 0.039], [0, 0.241, -0.197, 0.058, 0.052, 0.041],
-      [0, 0.237, -0.175, 0.051, 0.047, 0.037], [0, 0.224, -0.154, 0.042, 0.042, 0.038],
-      [0, 0.203, -0.127, 0.041, 0.044, 0.046], [0, 0.181, -0.079, 0.046, 0.046, 0.054]],
     tail: [[0, 0.2, 0.16, 0.018, 0.018], [0, 0.2, 0.2, 0.015, 0.015], [0, 0.176, 0.244, 0.014, 0.014], [0, 0.14, 0.293, 0.013, 0.013], [0, 0.134, 0.34, 0.012, 0.012], [0, 0.147, 0.367, 0.011, 0.011], [0, 0.161, 0.375, 0.007, 0.007]],
     front: { rings: [[0.03, 0.203, -0.092, 0.022, 0.035], [0.038, 0.158, -0.101, 0.025, 0.034],
       [0.039, 0.119, -0.086, 0.019, 0.026, 0.021], [0.037, 0.092, -0.089, 0.016, 0.019],
       [0.036, 0.058, -0.098, 0.013, 0.015], [0.036, 0.033, -0.1, 0.014, 0.016], ...paw(0.036, -0.11)],
       at: [[0.18, -0.105], [0.119, -0.079], [0.036, -0.1], [0, -0.11]] },
-    hind: { rings: [[0.028, 0.203, 0.121, 0.026, 0.042], [0.038, 0.162, 0.11, 0.031, 0.052, 0.054],
+    // Bury the open thigh root inside the rump so it cannot cut across the dorsal bars.
+    hind: { m: q >= 0.5 ? 16 : 10, rings: [[0.022, 0.203, 0.121, 0.016, 0.032],
+      [0.032, 0.181, 0.115, 0.028, 0.046, 0.048], [0.038, 0.162, 0.11, 0.031, 0.052, 0.054],
       [0.04, 0.125, 0.1, 0.027, 0.044, 0.036], [0.04, 0.098, 0.116, 0.021, 0.032, 0.023],
       [0.039, 0.078, 0.142, 0.016, 0.021, 0.016], [0.038, 0.061, 0.154, 0.013, 0.016, 0.013],
       [0.037, 0.035, 0.146, 0.012, 0.013], ...paw(0.037, 0.133)],
@@ -211,9 +271,10 @@ export function cat(q: number, coat = 0): Made {
     hair: 0.009, skin, k: 0.018, neckAt: [0.42, 0.61], pivots: { chest: [0, 0.185, 0.03], neck: [0, 0.194, -0.11], head: [0, 0.235, -0.165] },
     nose: { at: [0, 0.234, -0.255], r: [0.0055, 0.003, 0.0025], color: nose },
     long: 0.44, high: 0.24, extra: (f, near) => {
+      if (near) catBrow(f, head, headCount, skin)
       f.both(() => {
         catEar(f, near, main, stripe)
-        catEye(f, near, [0xb5aa69, 0xd7a45e, 0xa2bd80][coat], main, coat === 2 ? main : pale)
+        catEye(f, near, [0xb5aa69, 0xd7a45e, 0xa2bd80][coat], skin, coat === 2 ? main : pale)
         if (!near) return
         catMuzzle(f, pale, coat === 2 ? pale : main, nose)
         const toe: Paint = d => {

@@ -753,17 +753,29 @@ class Model extends Thing {
       scene.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(scene), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3())
       const k = tall ? tall / size.y : 1
-      if (known) prepareSurfaces(scene, known, k * this.scale, gt.surfaceInputs, surfaceSeed)
+      if (known) prepareSurfaces(scene, known, k * this.scale, gt.surfaceInputs, surfaceSeed, this.scale)
+      if (soft && known?.kind === 'animal' && animations.length) {
+        // Fit all shared edges before rebuilding the welded normals.
+        const { roundFeatures } = await import('./pelage/features.mjs')
+        roundFeatures(THREE,scene,known.id)
+      }
       if (soft) round(scene, THREE)
       if (soft && known?.kind === 'animal' && animations.length) {
-        const { bindAnimal } = await import('./animal-bind.mjs')
+        const { bindAnimal, walkingClip } = await import('./animal-bind.mjs')
         const { refineHerd } = await import('./animal-contour.mjs')
         const { preserveWinding } = await import('./animal-winding.mjs')
         const { accents } = await import('./pelage/index.mjs')
-        this.afterPose = bindAnimal(THREE, scene, known.id)
+        this.afterPose = bindAnimal(THREE, scene, known.id, true)
+        const walk = animations.find(c => c.name==='Walk')
+        if (walk) this.walkClip = walkingClip(THREE,scene,known.id,walk)
         this.accents = accents(THREE,scene,known.id,idleSeed)
-        refineHerd(THREE, scene, known)
+        const lids = refineHerd(THREE, scene, known)
+        if (lids) this.blink = time => lids(time,idleSeed)
         preserveWinding(THREE, scene)
+        if (known.id.startsWith('horse') || known.id === 'donkey') {
+          const { forelock } = await import('./pelage/forelock.mjs')
+          forelock(THREE,scene,known)
+        }
       }
       // On its feet, in the middle, front the way everything here faces.
       const turn = new THREE.Group(); if (!known?.origin) scene.position.sub(new THREE.Vector3(c.x, box.min.y, c.z)); turn.add(scene); turn.rotation.y = Math.PI; turn.scale.setScalar(k)
@@ -788,17 +800,18 @@ class Model extends Thing {
         for (const type of coats) if (type === 'fleece' || type === 'hair') {
           const fleece = type === 'fleece'
           await cover(this, { material: fleece ? 'tex:fur' : 'tex:short-coat', blend: 'multiply',
-            size: fleece ? .45 : long ? .38 : .24, rough: fleece ? .85 : .7, amount: fleece ? .75 : long ? .83 : .57,
+            size: fleece ? .58 : long ? .31 : .24, rough: fleece ? .85 : .7, amount: fleece ? .97 : long ? .56 : .49,
             bump: fleece ? .55 : .32 }, this.set.library, (mat, mesh) => family(mat,mesh) === type)
         }
         if (!animations.length) this.quadruped = (await import('./animal-rig.mjs')).animalRig(THREE, scene, this.id, k, idleSeed)
+        if (soft) (await import('./pelage/groom.mjs')).groom(THREE,scene,known,k)
       }
     })())
   }
   // The library's in-place clips retain the IK targets. Estimate ground speed
   // from their backward travel near contact, excluding the slow reversals.
   prepareGaits(k) {
-    const clips = ['Idle', 'Walk', 'Gallop'].map(name => this.clips.find(c => c.name === name))
+    const clips = ['Idle', 'Walk', 'Gallop'].map(name => name==='Walk' && this.walkClip ? this.walkClip : this.clips.find(c => c.name === name))
     if (!clips.every(Boolean)) return
     this.gaits = clips.map((clip, i) => {
       const speeds = []
@@ -822,7 +835,10 @@ class Model extends Thing {
     const target = speed < (this.now === idle.clip ? 0.04 : 0.015) ? idle : fast ? gallop : walk
     // Two stages of easing give the limbs time to accept weight at a
     // sudden start or halt. Integrate both exactly at the delivery rate.
-    const elapsed = 24 * dt, decay = this.now ? Math.exp(-elapsed) : 0
+    // Both horse clips reach far behind the neutral hock position. Give
+    // them longer to settle on a halt without delaying the next departure.
+    const settle = target === idle && (this.id === 'horse' || this.id === 'horse-white')
+    const elapsed = (settle ? 14 : 24) * dt, decay = this.now ? Math.exp(-elapsed) : 0
     for (const gait of this.gaits) {
       const want = Number(gait === target)
       gait.weight = want + (gait.weight - want + elapsed * (gait.drive - want)) * decay
@@ -851,6 +867,7 @@ class Model extends Thing {
       this.quadruped.step(distance / Math.max(.001, Math.abs(this.scale)), dt, filmTime)
     }
     if (!this.mixer) return
+    this.blink?.(filmTime ?? this.mixer.time+dt)
     if (!this.told && this.gaits) {
       this.accents?.clear()
       const backwards = this.turn !== undefined && (this.x-x)*Math.sin(this.heading) - (this.z-z)*Math.cos(this.heading) < 0
@@ -861,7 +878,7 @@ class Model extends Thing {
     }
     if (!this.told) { const say = (...w) => w.map((q) => this.clips.find((c) => new RegExp(`(^|[|_ ])${q}$`, 'i').test(c.name))).find(Boolean), want = this.v > 2.6 ? say('gallop', 'run', 'walk') : this.v > 0.1 ? say('walk', 'run') : say('idle'); if (want && want !== this.now) { const a = this.mixer.clipAction(want).reset().play(); if (this.now) this.mixer.clipAction(this.now).crossFadeTo(a, 0.25); this.now = want } }
     this.mixer.update(dt)
-    this.afterPose?.()
+    this.afterPose?.(this.told)
   }
 }
 const DOES = { stand: 0, walk: 1, sit: 2, lie: 3, fly: 5 }

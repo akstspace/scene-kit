@@ -1,4 +1,5 @@
 import data from '../textures/people.json'
+import { FITS, RESIDUALS } from './likeness'
 import type { Paint } from './pictures'
 import type { Body, Stole } from './shape'
 
@@ -119,6 +120,24 @@ export function compose({ head, wear, girth = 1, stole, mask, face = 0 }: Who): 
   if (spec.paint?.shave) shave(O)
   if (spec.paint?.shave || spec.skull) O.bareScalp = true
   O.portrait = spec.pic
+  O.identity = head
+  // Keep the collar and chin attachment fixed. Shift all upper landmarks
+  // together, then remap the intermediate profile samples piecewise. This
+  // preserves brow, lid and lip registration on every relative and outfit.
+  const fit = FITS[head], [ex, top, brow, eye, nose, lip, chin] = O.face
+  const unit = 2*ex*.001, mm = 2*ex/61, residual = RESIDUALS[head]
+  const lift = clamp(.76*unit*fit[2],-.006,.008) + .58*mm*residual[7]
+  const noseLift = lift-clamp(.78*unit*fit[0],-.0045,.0045)
+  const lipLift = lift-clamp(.82*unit*fit[1],-.006,.006) - .55*mm*residual[8]
+  const raise = (y:number) => y >= eye ? lift : y > nose ? mix(noseLift,lift,(y-nose)/(eye-nose)) :
+    y > lip ? mix(lipLift,noseLift,(y-lip)/(nose-lip)) : y > chin ? lipLift*(y-chin)/(lip-chin) : 0
+  for (const row of O.head) row[0] += raise(row[0])
+  if (O.ear) O.ear[0] += raise(O.ear[0])
+  if (O.brim) { O.brim[0] += lift; O.brim[1] += lift }
+  if (O.extra) for (const row of O.extra.rows) row[0] += raise(row[0])
+  O.face = [ex,top+lift,brow+lift,eye+lift,nose+noseLift,lip+lipLift,chin,O.face[7]]
+  O.joints.head[1] += lipLift
+  O.tall = O.face[1]
   return O
 }
 

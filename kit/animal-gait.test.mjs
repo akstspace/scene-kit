@@ -56,6 +56,7 @@ for (const { id, file, moves } of catalog.filter(q => q.kind === 'animal' && q.f
     return new Float32Array(data.buffer, data.byteOffset + end + 8 + (v.byteOffset ?? 0) + (a.byteOffset ?? 0), a.count * (a.type === 'VEC3' ? 3 : 1))
   }
   const model = Object.create(Model.prototype), root = new Group()
+  model.id = id
   model.clips = doc.animations.filter(a => ['Walk', 'Gallop', 'Idle'].includes(a.name)).map(a => new AnimationClip(a.name, -1, a.channels.flatMap(({ target, sampler }) => {
     const name = PropertyBinding.sanitizeNodeName(doc.nodes[target.node].name)
     if (!name.startsWith('IK') || target.path !== 'translation') return []
@@ -89,7 +90,14 @@ for (const { id, file, moves } of catalog.filter(q => q.kind === 'animal' && q.f
   assert.ok(head.quaternion.equals(pose))
   model.accents.clear()
   model.v = 0
-  for (let i=0;i<30;i++) model.animalStep(1/30)
+  for (let i=0;i<30;i++) {
+    model.animalStep(1/30)
+    if (id === 'horse' || id === 'horse-white') {
+      const idle = model.gaits[0].weight
+      if (i===0) assert.ok(idle>0 && idle<.1)
+      if (i===11) assert.ok(idle>.97)
+    }
+  }
   model.v = walk.pace * model.scale
   model.animalStep(1/24)
   assert.ok(walk.weight > .2 && walk.weight < .3)

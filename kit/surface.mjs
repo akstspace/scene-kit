@@ -7,6 +7,43 @@ const stone = new Set(['blocks','sandstone','carved','ashlar','rock','brick','sl
 const timber = new Set(['table-garden','bench-painted','crate-chest'])
 const lacquer = new Set(['lamp-lantern','lamp-lantern-low','utility-box','hydrant-worn','payphone','bench-modular'])
 const wool = new Set(['alpaca','llama','sheep'])
+// Repeats in metres on the unscaled animal; strength of the longer outer coat.
+const guard = {
+  dog:[.142,1.54], 'dog-husky':[.233,1.96], 'dog-pug':[.091,1.33],
+  cow:[.183,1.26], 'cow-spotted':[.18,1.33], bull:[.185,1.35],
+  horse:[.109,.78], 'horse-white':[.105,.87], donkey:[.128,1.3],
+  fox:[.165,1.81], wolf:[.258,1.88], deer:[.169,1.44], stag:[.185,1.53],
+  alpaca:[.226,.88], llama:[.239,1.1], sheep:[.105,1.38], pig:[.119,.61], zebra:[.147,1.38],
+}
+const pelage = /* glsl */ `
+  {
+    // Both animated skins and the runtime rigs use the glTF bind transform
+    // to put the spine along +Z and the legs along -Y before sampling.
+    vec3 coat = vKitRest / uGroom.x;
+    float fall = 1.-smoothstep(.26,.59,vKitRest.y/uGroom.y);
+    float fibre = guardHair(coat + uKitShift.xyx, vFurNormal, fall);
+    float pale = smoothstep(.16,.42,diffuseColor.g);
+    float gain = uGroom.z * (1.-.44*pale) * (.68+.32*smoothstep(.18,.42,vKitRest.y/uGroom.y));
+    #ifdef KIT_FLEECE
+      // Fleece breaks up in curls instead of long guard hairs. Preserve the
+      // wool tile below and use a coarser scale to clump it into rosettes.
+      vec2 s = (coat.zy + coat.x*vec2(.57,.84))*.61;
+      vec4 curl = texture2D(uKitNoise,s+.064*texture2D(uKitNoise,s*1.72).rg);
+      vec4 tuft = texture2D(uKitNoise,.53*coat.xy+coat.z*vec2(.25,-.27));
+      fibre = .23*fibre + .87*(curl.g-.5) + .39*(tuft.b-.5) + .24*(curl.a-.5);
+      gain = .96;
+    #endif
+    vec2 height = vec2(dFdx(fibre), dFdy(fibre));
+    vec3 slope = guardSlope(normal,dFdx(-vViewPosition),dFdy(-vViewPosition),height*uGroom.x*.0046);
+    float coverage = step(.93,diffuseColor.a);
+    #ifdef KIT_COAT_MASK
+      coverage *= kitCoatMask;
+    #endif
+    float tips = clamp(fibre*gain,-.57,1.15);
+    diffuseColor.rgb *= 1. + coverage*tips;
+    normal = normalize(normal - slope*coverage*min(gain,1.));
+    roughnessFactor = clamp(roughnessFactor - .138*tips*coverage,.04,1.);
+  }`
 const tiles = {
   'tex:flagstone':'masonry', 'tex:aged-lime':'masonry', 'tex:old-cedar':'timber', 'tex:oak-board':'timber',
   'tex:planks-worn':'timber', 'tex:marble':'polished', 'tex:metal-rusty':'alloy', 'tex:leather-brown':'hide',
@@ -14,10 +51,12 @@ const tiles = {
 }
 
 function animalPart(id, name) {
+  // The doe's pale eye surround and the stag's dark blaze share the coat.
+  if (id === 'deer' && name === 'Eye_Lighter') return 'hair'
   if (/^eyes?/i.test(name) || (id === 'dog-husky' && /^Material\.00[23]$/.test(name)) || (id === 'stag' && name === 'Material.011')) return 'eye'
   if (/^Horns|^Hooves/i.test(name) || (id === 'pig' && name === 'Material')) return 'horn'
   if (/^(Muzzle|Nose|Pink)$/i.test(name) || (name === 'Black' && ['dog','fox'].includes(id)) ||
-      (id === 'dog-husky' && name === 'Material.006') || (id === 'stag' && name === 'Material.010')) return 'nose'
+      (id === 'dog-husky' && name === 'Material.006')) return 'nose'
   if (id === 'pig') return 'hide'
   if (wool.has(id) && !(id === 'sheep' && name === 'Black')) return 'fleece'
   return 'hair'
@@ -239,7 +278,7 @@ function retention(asset, name, family) {
 /** Prepare one library import while it still has the original material names.
  * One cached texture can be shared by many meshes; installed hooks must stay
  * local to this instance. Never infer a finish on a user's external file. */
-export function prepareSurfaces(scene, asset, metres, inputs, seed = 0) {
+export function prepareSurfaces(scene, asset, metres, inputs, seed = 0, scale = 1) {
   if (!asset || !surfaceOf(asset)) return
   const shift = [(seed * .754877666) % 1, (seed * .569840296) % 1]
   const foot = support(scene, asset, metres)
@@ -292,7 +331,8 @@ export function prepareSurfaces(scene, asset, metres, inputs, seed = 0) {
       const profile = finishes[asset.kind === 'landmark' ? landmarkFinish[mat.name] ?? family : family]
       const packed = !mat.aoMap && /_arm$/i.test(mat.roughnessMap?.name)
       const hold = retention(asset, mat.name, family)
-      const variant = profile ? 'surface' : family === 'bulb' ? 'bulb' : 'clear'
+      const coat = asset.kind === 'animal' && inputs.guard && ['fleece','hair','hide'].includes(family) && guard[asset.id]
+      const variant = coat ? family : profile ? 'surface' : family === 'bulb' ? 'bulb' : 'clear'
       if (variant === 'clear') return mat
       mat.customProgramCacheKey = () => `${key}|kit:${variant}:2`
       mat.onBeforeCompile = function(shader, renderer) {
@@ -332,6 +372,35 @@ export function prepareSurfaces(scene, asset, metres, inputs, seed = 0) {
             varying vec3 vKitRest; varying float vKitHeight;`)
           .replace('#include <lights_physical_fragment>', `// KIT_FINISH\n${detail}\n#include <lights_physical_fragment>`)
           .replace('#include <aomap_fragment>', occlusion)
+        if (coat) {
+          const fleece = family === 'fleece'
+          shader.uniforms.uGuard = inputs.guard
+          shader.uniforms.uGroom = {value:[(fleece ? .245 : coat[0])*scale,asset.tall*scale,coat[1]]}
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>
+              varying vec3 vFurNormal;
+              #ifdef KIT_GROOMED
+                attribute float guardLock; flat varying float vGuardLock;
+              #endif`)
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+              vFurNormal = normalize(mat3(uKitBind)*normal);
+              #ifdef KIT_GROOMED
+                vGuardLock = guardLock;
+              #endif`)
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${fleece ? '#define KIT_FLEECE' : ''}\n${inputs.guardShader}
+              varying vec3 vFurNormal; uniform vec3 uGroom;
+              #ifdef KIT_GROOMED
+                flat varying float vGuardLock;
+              #endif`)
+            .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+              // Fibres return light on both sides. A flipped surface normal
+              // otherwise turns each grazing strand into a white or black dash.
+              #ifdef KIT_GROOMED
+                if (vGuardLock > .5) normal = nonPerturbedNormal = normalize(vNormal);
+              #endif`)
+            .replace('// KIT_FINISH', `${pelage}\n// KIT_FINISH`)
+        }
       }
       return mat
     }

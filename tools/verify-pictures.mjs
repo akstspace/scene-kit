@@ -21,8 +21,9 @@ function load(code) {
 const shared = load('shared'), {GT_PICS:common,GT_WEBP:base} = load('pictures')
 const sharedPics = shared.GT_PACKS.shared.pics
 assert.deepEqual(Object.values(sharedPics).sort(),Object.keys(shared.GT_WEBP).sort())
-const expectedCommon = ['base','body','people','portrait','portrait/lids','portrait/detail','plants','street']
+const expectedCommon = ['base','body','people','portrait','portrait/lids','portrait/detail','portrait/smile','portrait/albedo','plants','street']
   .flatMap(folder=>readdirSync(join(dir,folder)).filter(f=>f.endsWith('.webp')).map(f=>`${folder}/${f}`))
+expectedCommon.push('guard.webp')
 for (const name of ['algae','foam','feather','leaf-brown','leaf-willow','leaf-yellow']) expectedCommon.push(`water/${name}.webp`)
 assert.deepEqual(Object.keys(common).sort(),expectedCommon.sort())
 let total=0, size=0

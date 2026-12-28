@@ -6,7 +6,8 @@
 
 import facialDepth from '../textures/portrait/depth.json'
 import contours from '../textures/portrait/contours.json'
-import { EYES } from './eyes'
+import { fittedEyes } from './eyes'
+import { FITS, jawOffset, LIP_CORNERS, outlineOffset, RESIDUALS } from './likeness'
 
 /** Rows run from top to bottom (shoes: heel to toe). */
 export interface Body {
@@ -29,8 +30,12 @@ export interface Body {
   head: number[][]
   /** Eye x, then the heights of crown, brow, eye, nose base, mouth, chin, neck */
   face: number[]
+  /** Source eye position and metric chart scale, when a portrait is fitted. */
+  eye?: number[]
   /** Source chart shared by a face and its wardrobe and hair variants. */
   portrait?: string
+  /** Individual proportions; multiple heads can share one source chart. */
+  identity?: string
   /** Centre y, z, half height, half depth, distance of the rim from the middle of the head */
   ear?: number[]
   /** Bun, plait or backpack: y, x, half width, front z, back z */
@@ -98,9 +103,9 @@ export const EYE_ROW = HEAD.up + HEAD.lid, MOUTH_ROW = EYE_ROW + HEAD.nose + HEA
 // the central columns and the rings through the eyes, nose and mouth for near LOD.
 export const HEAD_ROWS = CHIN_ROW + 9
 const split = (n: number, from: number, to: number) => Array.from({ length: n }, (_, i) => i >= from && i < to ? [i, i + .5] : [i]).flat()
-const headU = split(65, 20, 44), headV = split(HEAD_ROWS, 19, 45)
+const headU = split(65, 20, 44), headV = split(HEAD_ROWS, 19, CHIN_ROW)
 const fineIndex = (x: number, lo: number, hi: number) => x + Math.min(hi - lo, Math.max(0, x - lo))
-const fineRow = (r: number) => fineIndex(r, 19, 45)
+const fineRow = (r: number) => fineIndex(r, 19, CHIN_ROW)
 /** Rows of the torso: tucked in, rim, then neckline to armpit, armpit to waist, the edge there, waist to hem, hem. */
 const T = { pit: 18, waist: 32, low: 46, rows: 49 }
 /** Rows of a limb: to the edge of a short sleeve or shorts, and to the wrist or ankle. */
@@ -113,7 +118,7 @@ const TORSO_V = [0, 0.004, 0.008, ...seq(0.008, 0.3, T.pit - 2), ...seq(0.3, 0.5
 const LIMB_V = [0, ...seq(0, 0.47, L.step - 1), 0.48, 0.49, ...seq(0.49, 0.975, L.end - L.step - 2), 0.985, 0.993, 1]
 
 /** Hair: cards of CARD_ROWS x 2 points each, at places that are the same on every head. */
-export const CARDS = 326, CARD_ROWS = 5
+export const CARDS = 780, CARD_ROWS = 5
 const TORSO_MID = [1, 4, 7, 10, 14, 18, 22, 27, 32, 34, 38, 42, 46, 48], TORSO_FAR = [2, 8, 18, 32, 48], LIMB_MID = [0, 4, 8, 13, 18, 22, 24, 29, 34, 40, 45, 47], LIMB_FAR = [0, 7, 22, 45]
 const LEG = [640, 0, 224, 448] as const, ARM = [864, 0, 160, 320] as const, SHOE = [864, 320, 160, 176] as const, EAR = [0, 544, 80, 96] as const
 export const PARTS: Part[] = [
@@ -156,8 +161,11 @@ export function mouthMorph(r: number, c: number) {
   const lip = Math.max(0, 1 - (x / 6) ** 2), jaw = (1 - smooth(Math.abs(x), 2, 17)) * (1 - smooth(r, CHIN_ROW, CHIN_ROW + 6))
   const drop = smooth(y, 0, 5), lower = mix(lip, jaw, drop)
   const seam = Math.max(0, 1 - Math.abs(y))
-  const dy = mix(y < 0 ? 0.0015 * lip * smooth(y, -4, -1) : -0.013 * lower, -0.005 * lip, seam)
-  const dz = mix(y < 0 ? 0 : mix(0.001, 0.005, drop) * lower, 0.005 * lip, seam)
+  // The jaw hinge lowers the sides as well as the centre. Leave the wet
+  // seam closer to the fixed upper arch so the teeth don't bend with it.
+  const spread = 1 + .83 * (1 - lip) * (1 - drop)
+  const dy = mix(y < 0 ? .0026 * lip * smooth(y, -4, -1) : -.0104 * lower * spread, -.0024 * lip * spread, seam)
+  const dz = mix(y < 0 ? 0 : mix(.001, .005, drop) * lower, .004 * lip, seam)
   return [x, y, dy, dz]
 }
 /** A number between 0 and 1 that belongs to i. */
@@ -215,35 +223,49 @@ function relief(x: number, down: number, contour?: number[][]) {
 function head(p: Body, put: Put) {
   const P = partOf('head'), [ex, top, brow, eye, nose, mouth, chin, neckBase] = p.face, ys = headRows(p), T = p.head
   const contour = p.portrait ? (contours as Record<string, number[][]>)[p.portrait] : undefined
-  const [radius, upper, lower, tilt, crease] = EYES[p.portrait ?? 'man-shirt']
+  const fit = p.identity && FITS[p.identity], unit = .002*ex
+  const residual = p.identity ? RESIDUALS[p.identity] : undefined, mm = 2*ex/61
+  const [cornerColumn, widen] = p.identity ? LIP_CORNERS[p.identity] : [6, 0]
+  const [radius, upper, lower, tilt, crease] = fittedEyes(p.portrait ?? 'man-shirt', p.identity)
   const mid = p.ear ? p.ear[1] - 0.008 : (at(T, eye, 2) * 0.42 + at(T, eye, 5) * 0.58)
   // Sample the face inside the hair at several heights. Keep the proportions
   // of the photographed jaw (and of its kin) through the turn into the chin.
   const eyePlane = at(T, eye, 2) + .011
   const broad = mix(at(T, nose, 6), at(T, eye - .022, 6), .55)
-  const cheek = mix(clamp(broad, .06, .084), ex * 2.26, .28)
+  const cheek = mix(clamp(broad, .063, .084), ex * 2.3, .31)
   const jaw = clamp(at(T, mouth, 6), .052, cheek - .002)
-  const chinWidth = mix(jaw * .72, clamp(at(T, chin + .014, 6), .04, jaw * .88), .55)
+  // Width at the mandibular angle and under the lower lip vary independently.
+  // Broad chins turn later and more gradually towards the ear.
+  const breadthAtChin = fit ? clamp((fit[9]+fit[10]) / 400, 0, 1) : 0
+  const chinWidth = mix(jaw * .61, clamp(at(T, chin + .014, 6), .037, jaw * .76), .42) + .002 + .005*breadthAtChin
   const fullness = clamp((jaw / cheek - .88) * 7, -1, 1)
+  // Carry wider lower faces into the throat. Keep the end of the taper
+  // above the neckline so a different shirt still fits the same neck.
+  const submental = fit ? clamp((fit[8]+fit[9]-190)/215,0,1) : 0
   const skullFront = at(T, brow, 2), skullBack = at(T, brow, 5), skullCenter = (skullBack + skullFront) / 2
   const wrap = p.portrait === 'woman-hijab'
   // Some profiles run straight from the chin to the throat in a single
   // sample. Spread that turn over the two intervening rings, keeping both
   // endpoints and the measured projection of a beard or fuller chin.
   const chinFront = at(T, chin, 2), throatDepth = throatFront(p, chin - .018)
-  const tuck = clamp(.09 * at(T, neckBase, 1), .0035, .0055)
+  const tuck = clamp(.18 * at(T, neckBase, 1), .006, .01)
   // The worker's measured back includes the lower edge of his helmet. On
   // the uncovered head continue the vault down to the nape in one arc.
   const occiput = Math.min(skullBack, mid + .104), nape = at(T, chin + .022, 5)
+  // Sideburns and the base of a tied hairstyle can project as far as the
+  // back of the skull. Fair that transition without shortening the tie.
+  const tied = p.extra?.kind === 'tail' || p.hair?.style === 'back'
+  const jawDepth = at(T,mouth,5), vaultDepth = at(T,eye,5)
   const outline = (y: number) => {
-    const contour = mix(mix(chinWidth, jaw, smooth(y, chin - .006, mouth + .006 - .005 * fullness)), cheek, smooth(y, mouth, eye - .014))
+    const contour = mix(mix(chinWidth, jaw, smooth(y, chin - .011, mouth + .011 - .005 * fullness)), cheek, smooth(y, mouth-.012, eye - .014))
     return contour + .003 * smooth(y, eye - .01, brow + .028)
   }
+  const highCheek = at(T, nose+.014, 2), lowCheek = at(T, chin+.019, 2)
   for (let r = 0; r < P.rows; r++) {
     const row = headV[r], y0 = mix(ys[Math.floor(row)], ys[Math.ceil(row)], row % 1)
     // Rings follow the jaw line: low at the chin, higher towards the ears and the nape.
-    const lift = .027 * smooth(-y0, -eye + .012, -chin) * smooth(y0, neckBase, chin - .006)
-    const n = 1.94 + .24 * smooth(y0, chin, mouth) + .25 * smooth(y0, mouth, nose) - .38 * smooth(y0, eye, top) + .14 * fullness * bell((y0 - mouth) / .033)
+    const lift = (.026-.008*breadthAtChin) * smooth(-y0, -eye + .012, -chin) * smooth(y0, neckBase, chin - .006)
+    const n = 1.94 + .22 * smooth(y0, chin, mouth) + .2 * smooth(y0, mouth, nose) - .31 * smooth(y0, eye, top) + .09 * fullness * bell((y0 - mouth) / .033)
     // The peak of a cap bends down at the sides; what lies next to it gives way.
     const hang = p.brim ? Math.min(p.brim[2], (p.brim[1] - brow) * .85) * smooth(y0, brow, p.brim[1]) * (1 - smooth(y0, p.brim[0], p.brim[0] + 0.03)) : 0
     // Continue the volume of curls over the crown. A hard cut at 22 mm
@@ -258,9 +280,27 @@ function head(p: Body, put: Put) {
     const true0 = dome || y0 < chin ? base : at(T, y0, 3), w = at(T, y0, 4)
     for (let c = 0; c < P.cols; c++) {
       const f = angle(headU[c], 65, HEAD_DENSE)
-      let y = y0 + lift * smooth(Math.abs(f), 0.35, 1.9)
+      // The centre of the chin is the low point. Raise the wings from
+      // there, instead of leaving a horizontal shelf under the mandible.
+      let y = y0 + lift * smooth(Math.abs(f), .13, 1.84)
+      // The neutral lip corners belong to the mouth plane. Carrying the
+      // jaw's upward sweep through them bakes a smile into the rest pose.
+      const across = Math.abs(headU[c]-32)/cornerColumn
+      const corner = bell((y0-mouth)/.016) * smooth(across,.08,.91) * (1-smooth(across,1.06,1.72))
+      y -= .0022 * corner
+      if (residual && Math.abs(f) < .95) {
+        // Positive x is the actor's right, on the viewer's left. Move the
+        // complete rim at the commissure, keeping the central seal pinned.
+        y += mm * (.68*residual[3] - .36*Math.sign(f)*residual[4]) * corner
+        const distance = y0-mouth, rim = distance > 0 ? residual[1] : residual[2]
+        y += mm * .61 * rim * Math.tanh(distance/.005) * bell(distance/.015) * bell((f/.28)**2)
+      }
       const s = Math.sin(f), k = Math.cos(f)
       let back = Math.max(dome + middle, at(T, y, 5))
+      if (tied && !p.brim && k < 0) {
+        const arc = mix(jawDepth-.011,vaultDepth,smooth(y,mouth-.02,eye-.002))
+        back = mix(back,arc,.79*smooth(-k,.25,.93)*smooth(y,chin,mouth-.002)*(1-smooth(y,eye,brow)))
+      }
       if (p.bareScalp && k < 0) {
         const arc = mix(nape, occiput, smooth(y, chin + .022, eye - .006))
         back = mix(back, arc, smooth(y, chin, chin + .028))
@@ -271,24 +311,51 @@ function head(p: Body, put: Put) {
       // photo. Carry the temples up to the underside and flare into the hat.
       const cap = p.brim ? smooth(y, eye - .012, brow) * (1 - smooth(y, p.brim[1] - .005, p.brim[1] + .008)) : 0
       const temple = smooth(y, chin - .018, chin + .01) * (p.brim ? 1 - smooth(y, p.brim[1] - .01, p.brim[1] + .004) : 1 - smooth(y, brow + .005, brow + .05))
-      const bridge = outline(y)
+      const bridge = outline(y) + .004 * bell((y-mouth+.004)/.028) - .0014 * bell((y-nose)/.022)
+        + .0021 * bell((y-eye+.016)/.02) - .0017 * bell((y-eye-.009)/.017)
       // A shaved scalp exposes the original helmet's flared side panels.
       // Fit the anatomical temple all the way up to the bare vault instead.
       const fitted = p.bareScalp ? .98 : .76 + .18 * cap
-      const a = Math.max(dome * .92, mix(at(T, y, 1), bridge, fitted * temple))
+      const breadth = at(T,y,1)
+      const templeWidth = p.brim || p.bareScalp ? breadth : mix(breadth,Math.min(breadth,cheek+.008),smooth(y,eye,brow+.024))
+      const a = Math.max(dome * .92, mix(templeWidth, bridge, fitted * temple))
       const axis = mix(mid, (at(T, neckBase, 2) + at(T, neckBase, 5)) / 2, smooth(y, mouth, chin - 0.03))
-      const measured = p.brim ? mix(at(T, y, 6), bridge, smooth(y, eye, brow) * (1 - smooth(y, p.brim[0], p.brim[0] + .015))) : at(T, y, 6)
+      // Suppress isolated jumps in the measured hairline above the temples.
+      // The scalp continues behind it; taking the narrowest visible strip of
+      // skin as its full width flattened the brow in three-quarter views.
+      const measured = p.brim ? mix(at(T, y, 6), bridge, smooth(y, eye, brow) * (1 - smooth(y, p.brim[0], p.brim[0] + .015)))
+        : mix(at(T,y,6), a, .79*smooth(y,eye+.009,brow+.022))
       // Preserve eye spacing, but keep the apparent width of the hair out of the cheeks.
-      const faceWidth = mix(measured, bridge, .85 * temple * smooth(Math.abs(f), .42, 1.1))
+      // The reference outline can step in by 15 mm at the moustache. Ease
+      // it into the continuous cheek and jaw instead of tracing that step.
+      const jawBlend = .71*smooth(eye-y,.02,.045)*(1-smooth(chin-y,-.012,.003))
+      const faceWidth = mix(measured, bridge, Math.max(jawBlend,.85 * temple * smooth(Math.abs(f), .42, 1.1)))
       const crown = curls ? smooth(y, top - .078, top - .034) : 0
       let x = (k > 0 ? mix(Math.max(dome * 0.92, faceWidth), a, Math.max(crown, smooth(Math.abs(f), 0.95, 1.45))) : a) * pow(s, 2 / n)
       let z = k > 0 ? axis - (axis - base) * pow(k, 2 / n) : axis - (back - axis) * pow(k, 0.95), ao = 1
       if (k > 0) {
+        // The sagittal profile includes the lips. Extending their depth
+        // around the whole ring leaves a second mouth crease across the
+        // cheek. Interpolate the buccal plane away from the commissure.
+        const lateralPlane = smooth(Math.abs(x),.019,.046) * smooth(k,.12,.58)
+          * smooth(y0,chin+.019,mouth-.003) * (1-smooth(y0,nose-.006,nose+.014))
+        if (lateralPlane > 0) {
+          const plane = mix(lowCheek, highCheek, smooth(y0,chin+.019,nose+.014))
+          z += .8*lateralPlane*clamp(plane-base,-.009,.009)
+        }
+        // The cropped reference can narrow abruptly above and below the eye.
+        // Anchor the orbit in millimetres on every ring, not only at eye level.
+        if (p.eye && !p.brim) {
+          const u = Math.abs(headU[c]-32) * (PICS.head[0]-2*GUTTER) / (64*PICS.head[0])
+          const distance = (u - p.eye[0]) * p.eye[2]
+          const orbit = (1-smooth(Math.abs(distance), .009, .028)) * bell((y-eye)/.018)
+          x = mix(x, Math.sign(x)*(ex + distance), .91*orbit)
+        }
         const ax = Math.abs(x), g = smooth(k, 0.05, 0.35)
         // A rounded forehead continues past the brow. Ease back the lower
         // muzzle and let the chin sit behind the lower lip in profile.
         z += (.0032 * bell((y - mouth) / .026) + .0045 * bell((y - chin - .012) / .017)) * g * bell(ax / .045)
-        z -= .0026 * bell((y - brow - .026) / .023) * g * bell(ax / .068)
+        z -= .0037 * bell((y - brow - .028) / .026) * g * bell(ax / .068)
         const nasal = smooth(y0, nose - .01, nose + .004) * (1 - smooth(y0, eye, brow))
         z += (true0 - base) * (1 - .16 * nasal) * Math.exp(-((ax / Math.max(.002, w * (1 - .1 * nasal))) ** (w > 0.04 ? 4 : 2.1))) * g
         const down = y >= eye ? (eye - y) * 1000 : y >= nose ? 45 * (eye - y) / (eye - nose) : y >= mouth ? 45 + 23 * (nose - y) / (nose - mouth) : 68 + 44 * (mouth - y) / (mouth - chin)
@@ -301,22 +368,28 @@ function head(p: Body, put: Put) {
         z += setback * smooth(k, .1, .95)
         const dx = (ax - ex) / 0.0175, dy = (y - eye - 0.001) / 0.0105
         // Socket, eyeball, the fold above the lid, the hollow under the cheekbone, corners of the mouth, groove under the lip.
-        z += 0.0072 * Math.exp(-dx * dx - dy * dy) * g * (1 - .45 * smooth(y, eye, brow))
+        z += .0052 * Math.exp(-dx * dx - dy * dy) * g * (1 - .45 * smooth(y, eye, brow))
         const wEye = (ax - ex) * 1000 / radius, arch = Math.max(0, 1 - wEye*wEye), globe = bell(wEye / .84)
         const centre = eye + wEye * tilt * .001
-        z -= .0062 * globe * bell((y - eye) / .0086) * g
+        // The globe bows out from the socket. Round the lids over it, with
+        // the deepest part of the fold below the projecting eyebrow.
+        z -= .00865 * globe * bell((y - eye) / .0107) * g
         z += .0011 * globe * bell((y - centre - .001 * (crease + upper * arch)) / .0022) * g
         z -= .0009 * globe * bell((y - centre + .001 * (lower * arch + 1)) / .0018) * g
         // The sampled relief already contains the supraorbital ridge.
-        z -= .0011 * bell((ax - ex) / .018) * bell((y - brow - .003) / .009) * g
+        z -= .0021 * bell((ax - ex) / .021) * bell((y - brow - .003) / .009) * g
         // A continuous soft cheek rolls from the lower lid to the jaw. Keep
         // the raised cushion lateral to the mouth, including on narrow faces.
-        const pad = bell((ax - .54 * cheek) / .022) * bell((y - eye + .035) / .026)
+        const pad = bell((ax - .57 * cheek) / .023) * bell((y - eye + .027) / .023)
         const smileLine = .016 + .35 * (nose - y + .002)
-        z -= (.0031 - .0004 * fullness) * pad * g
+        // The zygoma peaks above the nostrils. A continuous roll into the
+        // lower cheek avoids the horizontal ridge across the smiling face.
+        z -= (.0023 - .0004 * fullness) * pad * g
+        z += (.0026-.0013*submental)*bell((ax-.044)/.025)*bell((y-nose+.002)/.022)*g
+        z += (.0008-.0021*submental) * bell((ax-.048)/.018) * bell((y-mouth-.003)/.024) * g
         z += .00068 * bell((ax - smileLine) / .0048) * bell((y - nose + .009) / .017) * g
         z -= .00072 * bell((ax - smileLine - .007) / .008) * bell((y - nose + .01) / .016) * g
-        z -= .00105 * bell(ax/.024) * bell((y - chin - .014) / .011) * g
+        z -= .00395 * bell(ax/.025) * bell((y - chin - .014) / .014) * g
         z += 0.0024 * Math.exp(-(((ax - 0.027) / 0.007) ** 2) - ((y - mouth) / 0.008) ** 2) * g
         z += 0.0018 * bell(ax / 0.02) * bell((y - mouth + 0.0125) / 0.0045) * g
         const lips = bell((ax / .022) ** 2) * g, bow = .0013 * bell((ax - .006) / .004)
@@ -327,8 +400,64 @@ function head(p: Body, put: Put) {
         z -= .00345 * bell((ax - .0125) / .0054) * bell((y - nose - .005) / .006) * g
         z += .00185 * bell((ax - .0076) / .0035) * bell((y - nose) / .0026) * g
         z += 0.0012 * bell((ax - 0.0195) / 0.0038) * bell((y - nose - 0.006) / 0.009) * g
+        // The soft tip turns underneath the nose at the columella. Preserve
+        // the break with the philtrum even on shallow source profiles.
+        z += .0017 * bell(ax/.011) * bell((y-nose+.002)/.0038) * g
+        z -= .0014 * bell(ax/.007) * bell((y-nose-.007)/.006) * g
         ao -= 0.3 * bell((ax - ex + 0.013) / 0.006) * bell((y - eye) / 0.009) + 0.45 * bell((ax - 0.007) / 0.006) * bell((y - nose + 0.002) / 0.0035) + 0.22 * bell((ax - 0.019) / 0.004) * bell((y - nose - 0.005) / 0.009)
         if (p.brim && !p.brim[4]) ao -= 0.35 * smooth(y, p.brim[1] - 0.045, p.brim[1] - 0.004) * (1 - smooth(y, p.brim[1], p.brim[1] + 0.004)) * smooth(k, 0.1, 0.5)
+      }
+      if (fit) {
+        const frac = (eye-y)/(eye-chin)
+        const low = smooth(frac,.41,.88)
+        const edge = smooth(Math.abs(f),.34-.18*low,1.3-.42*low)*(1-smooth(Math.abs(f),1.85,2.7))
+        const surround = smooth(y0,chin-.018,chin+.004)*(1-smooth(y,eye, p.brim ? brow : brow+.041))
+        const delta = outlineOffset(p.identity!,frac)*unit + jawOffset(p.identity!,frac)*mm
+        x += Math.sign(s)*edge*surround*clamp(delta*(.89+.10*low),-.006,.015)
+        if (k>0 && residual) {
+          const lip = bell((y-mouth)/.013)*bell((Math.abs(x)-.024)/.023)*(1-smooth(Math.abs(x),.031,.055))
+          const alar = bell((y-nose-.003)/.012)*bell((Math.abs(x)-.016)/.016)
+          // Move the entire UV neighbourhood with the feature; pin the
+          // centreline and let the correction die out before the temples.
+          x += smooth(k,.54,.88)*Math.tanh(x/.016)*((unit*.64*fit[3]+mm*.39*residual[0])*lip
+            + (unit*(.76*fit[4]-14)+mm*.47*residual[6])*alar)
+          x += Math.sign(s)*mm*.36*widen*bell((y0-mouth)/.016)*smooth(across,0,.81)*(1-smooth(across,1,1.75))
+          // Carry vermilion volume into the profile, tapering to the corners.
+          z -= mm*.23*bell(x/.018)*(residual[1]*bell((y-mouth-.004)/.004)+residual[2]*bell((y-mouth+.006)/.005))
+          z += .0032*bell((y-nose-.009)/.014)*bell(x/.013)
+          z -= .0022*bell((y-chin-.014)/.018)*bell(x/.026)
+        }
+        if (!p.brim && !p.bareScalp && !wrap && y>brow) {
+          // The widest part of the vault sits above the temples. Preserve
+          // the hairline, while rounding the upper corners of the silhouette.
+          const h = (y-brow)/(top-brow), arc = Math.sqrt(Math.max(0,1-h*h))
+          // Short curls keep their lift even where the vault converges.
+          const width = clamp(cheek+.005+unit*fit[5]*.58,.069,.086)+(curls ? .009+.007*h : 0)
+          const shape = smooth(h,0,.51)*(.78-.24*Number(p.hair?.style==='short'))
+          x = mix(x, s*width*arc, shape)
+          const centre = mix(skullCenter,middle,h*h)
+          z = mix(z,centre-k*arc*(skullBack-skullFront)*.5,shape*(k > 0 ? .48 : .76))
+          // A brushed-up forelock and tight curls carry volume out to the
+          // sides well above the temple. Keep the pole welded and the hair
+          // asymmetric. The silhouette is present even without near-LOD cards.
+          const quiff = p.hair?.style === 'short', wave = p.hair?.style === 'part'
+          if (quiff || curls || wave) {
+            const fan = smooth(h,.12,.58)*arc, front = smooth(k,-.76,.49)
+            const sweep = quiff ? 1 : wave ? .47 : 0
+            const lobe = Math.cos(9*f + 2*h) + .58*Math.sin(16*f - 5*h)
+            const roll = fan*((quiff ? .022 : curls ? .010 : .006) + .0021*lobe)
+            x += s*roll*(.72+.28*front) - .005*fan*front*sweep
+            z -= k*roll*(.27+.29*front)
+          }
+        }
+        if (p.hair?.style==='curls' || p.hair?.style==='afro') {
+          // At the level of the ears the pale curls extend beyond the face.
+          // On close-cropped heads only the upper temple has extra volume.
+          const loose = p.hair.style==='curls'
+          const height = smooth(y,eye-(loose ? .045 : .007),brow+.005)*(1-smooth(y,brow+.013,brow+.069))
+          const roll = height*smooth(Math.abs(f),.84,1.52)*(loose ? .016 : .003)
+          x += s*roll; z -= k*roll
+        }
       }
       // Shade under the jaw and down into the collar.
       const throat = smooth(-y, -chin - 0.004, -chin + 0.02), line = neckline(p, f), bare = skinAt(p, f)
@@ -339,7 +468,12 @@ function head(p: Body, put: Put) {
         const side = smooth(Math.abs(f), .48, 1.24) * (1 - smooth(Math.abs(f), 1.72, 2.45))
         const plane = smooth(eye - y, .018, eye - mouth) * (1 - smooth(below, -.018, .003)) * smooth(y - line, 0, .018)
         const hollow = smooth(below, -.007, .019) * smooth(y - line, 0, .036)
-        x -= s * side * ((.0015 + .0005 * fullness) * plane + tuck * hollow)
+        x -= s * side * ((.001 + .0004 * fullness) * plane + tuck * hollow*(1-.82*submental))
+        const floor = submental*bell((below-.014)/.021)*smooth(y-line,.003,.035)
+        x += .0072*s*floor
+        z -= .0085*Math.max(0,k)*floor
+        // The mandible casts a band of shade on the side of the throat.
+        ao *= 1 - .44 * bell((below-.012)/.018) * smooth(y-line,0,.026) * smooth(k,-.6,.4)
       }
       ao *= mix(1, neckLight(y - line, k), throat) * mix(1, mix(0.4, 1, smooth(y - line, -0.004, 0.028)), 1 - bare)
       if (hang && k > 0) y -= hang * Math.min(1.1, (x / p.brim![3]) ** 2) * smooth(k, 0, 0.3)
@@ -348,7 +482,10 @@ function head(p: Body, put: Put) {
         const t = clamp((y - brow) / (top - brow), 0, 1), radius = Math.sqrt(1 - t*t)
         const blend = smooth(t, 0, .47), width = clamp(cheek + .003, .069, .082)
         const vault = skullCenter + .009*t - k * radius * ((k < 0 ? occiput : skullBack) - skullCenter)
-        put(P, r, c, mix(x, s * width * radius, blend), y, mix(z, vault, blend), ao)
+        // A helmet-derived chart can still flare above the outer brow even
+        // after removing the peak. Ease earlier into the bare parietal curve.
+        const temple = p.portrait === 'man-worker' ? smooth(t,0,.29) : blend
+        put(P, r, c, mix(x, s * width * radius, temple), y, mix(z, vault, blend), ao)
         continue
       }
       if (wrap) {
@@ -392,15 +529,20 @@ function ear(p: Body, side: 1 | -1, put: Put, skull: (y: number, z: number) => n
   for (let r = 0; r < n; r++) for (let c = 0; c < P.cols; c++) {
     const q = (c / (P.cols - 1)) * Math.PI * -2 * side, front = r < n - 3, g = front ? [0, 0.14, 0.27, 0.39, 0.5, 0.6, 0.7, 0.8, 0.9, 1][r] : [0.985, 0.8, 0.55][r - n + 3]
     const e = earEdge(q), u = Math.sin(q) * g * e, v = Math.cos(q) * g * e
-    const y = y0 + v * hh, z = z0 + u * hd * (1 + 0.16 * v) + 0.004 * v
+    // Round the lobule independently of the cartilage. The helix curls
+    // back above it, without pinching into a point at the lowest ring.
+    const lobe = smooth(-v,.44,.95)
+    const y = y0 + v * hh, z = z0 + u * hd * (1 + .16*v + .23*lobe) + .0065*v
     // The shell stands off like a door on its front edge.
-    const off = smooth(u, -.95, 1.1) * stand, h = front ? earRelief(u, v, g) : [-0.0028, -0.006, -0.021][r - n + 3]
+    const off = smooth(u, -.95, 1.1) * (stand+.002) * (1-.37*v*v), h = front ? earRelief(u, v, g) : [-0.0028, -0.006, -0.021][r - n + 3]
     const root = 1 - smooth(u, -.91, -.32)
-    const base = skull(y, z) - .005 * root - .0015 * smooth(-v, .58, 1) - .003 * root * smooth(r, 7, 10)
+    // Curl the lower rim back into the side of the jaw.
+    const base = skull(y,z) - .005*root - .003*root*smooth(r,7,10) - .0028*lobe
     // Keep the bowl outside the temple. A very deep concha otherwise
     // reveals the underlying sideburn through the middle of the ear.
-    const relief = front ? Math.max(off + h, .0026 * (1 - smooth(g,.54,.88)) + .005 * root) : off + h - .4*(1-g)*off
-    put(P, r, c, side * (base + relief), y, z, front ? clamp(1 + h * 70, 0.5, 1) : 0.6)
+    const relief = front ? Math.max(off + h, .0026 * (1 - smooth(g,.54,.88)) + .006*root*(1-smooth(g,.76,1))) : off + h - .4*(1-g)*off
+    const curl = .0026*smooth(-v,.77,1)*smooth(g,.69,1)
+    put(P, r, c, side * (base + relief - curl), y + .002*lobe, z, front ? clamp(1 + h * 70, 0.5, 1) : 0.6)
   }
 }
 
@@ -425,11 +567,11 @@ function neck(p: Body, f: number, y: number, off: number): [number, number] {
   // of the throat. Sample the same oblique ridge on both adjoining grids.
   const rise = smooth(y, p.face[7] + .006, p.face[6] + .018)
   const tendon = bell((Math.abs(f) - .37 - .91 * rise) / .24)
-  off += .002 * tendon * (1 - smooth(rise,.8,1)) + .0011 * bell(f / .24) * bell((rise - .62) / .25)
+  off += .0032 * tendon * (1 - smooth(rise,.8,1)) + .0015 * bell(f / .24) * bell((rise - .62) / .25)
   off += .0024 * (1 - smooth(rise,.42,1)) * (1 - .42*k)
   const waist = smooth(y, chin - .06, chin - .012) * (1 - smooth(y, chin, chin + .034))
   const flare = (1 - smooth(y - p.collar[1], -.018, .046)) * smooth(chin - y, .008, .04)
-  const width = mix(at(T, y, 1), at(T, p.face[7], 1), .78 * waist) + .008 * flare
+  const width = mix(at(T, y, 1), at(T, p.face[7], 1), .78 * waist) + .0035 * flare - .0055*waist
   return [width * pow(s, 1.11) + s * off, axis - ((back - front) / 2) * pow(k, k > 0 ? 1.11 : 0.95) - k * off]
 }
 
@@ -513,8 +655,12 @@ function torso(p: Body, put: Put, position: Float32Array) {
       const falloff = smooth(r, 3, 10) * (1 - smooth(r, T.waist-4, T.waist))
       const blade = bell((y - pit - .047)/.105) * bell((Math.abs(f) - 2.45)/.43)
       const seam = bell(k/.08) * (1 - smooth(y,pit,pit+.04))
-      const fold = (.0055*pull + .0054*gather + .0031*fall + .0022*roll(y-w-.123+.04*Math.sin(2*f), .026)*flank) * (p.quilt ? .45 : 1)
-      off += fold + falloff * (.0048*blade + .004 - .0017*seam)
+      const fold = (.007*pull + .007*gather + .0048*fall + .004*roll(y-w-.123+.04*Math.sin(2*f), .026)*flank) * (p.quilt ? .45 : 1)
+      // Cloth is supported by the clavicles and drapes between them. The
+      // paired ridges flatten at the sternum and disappear under the sleeves.
+      const collarBone = bell((y - top + .084 - .024*flank)/.018) * bell((flank-.46)/.34) * Math.max(0,k)
+      const chest = bell((y-pit-.018)/.082) * Math.max(0,k) * (bell((flank-.46)/.32)-.61*bell(flank/.27))
+      off += fold + falloff * (.0048*blade + .004 - .0017*seam + .005*collarBone + (p.sleeve ? .008 : .005)*chest)
       ao *= 1 + 18 * Math.min(0, fold)
     }
     const e = 2 / (p.skirt ? mix(2.5, 2.15, smooth(-y0, -pit, -low)) : mix(2.4, 2.9, smooth(-y0, -pit, -low)))
@@ -531,7 +677,10 @@ function torso(p: Body, put: Put, position: Float32Array) {
     const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, x = mx + ((x1 - x0) / 2 - sink * 0.4 + off) * pow(Math.sin(f), e) * g, z = mz - ((z1 - z0) / 2 + off) * pow(k, e) * g
     // Cloth and shoulders run up to the neck and end close against it, with the thickness of a collar.
     // Hide the turned-in face of an open neckline inside the throat.
-    const u = r < 3 ? 1 : 1 - smooth(line - y, 0, .049), [nx, nz] = neck(p, f, r < 2 ? y : Math.max(y, line - 0.03), r === 0 ? -.019 : mix(r === 1 ? .002 : .005 + (p.quilt ? .012 : 0), r === 1 ? -.003 : .0006, bare))
+    // Continue the neck smoothly into exposed shoulders. A turned-in lip
+    // belongs to a raised fabric collar only, never to the skin of the neck.
+    const join = p.sleeve ? Math.max(bare, smooth(p.face[6]-top,.035,.048)) : bare
+    const u = r < 3 ? 1 : 1 - smooth(line - y, 0, .049), [nx, nz] = neck(p, f, r < 2 ? y : Math.max(y, line - 0.03), r === 0 ? -.019 : mix(r === 1 ? .002 : .005 + (p.quilt ? .012 : 0), r === 1 ? -.003 : .0006, join))
     // The rim lies in the shade of the chin; without this it shines like a wire.
     if (r < 3) ao = [0.35, 0.5, 0.6][r]
     if (bare && r < 7) ao = mix(ao, neckLight(y - line, k), bare * (1 - smooth(r, 3, 7)))
@@ -633,7 +782,7 @@ function arm(p: Body, side: 0 | 1, put: Put) {
     const cap = Math.sin(Math.min(1, r / L.cap) * Math.PI * 0.5), out = Math.cos(Math.min(1, r / L.cap) * Math.PI * 0.5) * 0.72, below = r > L.step
     const s = r <= L.step ? step * clamp((r - L.cap) / (L.step - L.cap), 0, 1) : r === L.step + 1 ? step + 0.002 : mix(step + 0.005, 1, Math.min(1, (r - L.step - 2) / (L.end - L.step - 2)))
     let off = 0, ao = 1, g = cap, s0 = s, slide = 0
-    if (p.sleeve) { if (!below) { s0 = Math.min(s, step - 0.04); off = 0.0055 * smooth(s, step - 0.25, step) } else { s0 = Math.max(s, step + 0.045); off = r === L.step + 1 ? 0.001 : 0; ao = mix(0.35, 1, smooth(s, step, step + 0.1)) } }
+    if (p.sleeve) { if (!below) { s0 = Math.min(s, step - 0.04); off = 0.0035 * smooth(s, step - 0.25, step) } else { s0 = Math.max(s, step + 0.045); off = r === L.step + 1 ? 0.001 : 0; ao = mix(0.35, 1, smooth(s, step, step + 0.1)) } }
     if (r > L.end) {
       if (p.sleeve) g = [0.8, 0.6][r - L.end - 1]; else { off = [-0.0025, -0.005][r - L.end - 1]; slide = -[0, 0.03][r - L.end - 1]; ao = [0.45, 0.2][r - L.end - 1] }
     } else if (!p.sleeve) off += 0.0022 * smooth(s, 0.9, 1)
@@ -663,16 +812,16 @@ function arm(p: Body, side: 0 | 1, put: Put) {
         fold = 0.0025 * drag + 0.0018 * Math.sin(4 * a + 3 * s) * Math.sin(Math.PI * s) + (p.sleeve ? 0 : 0.0045 * elbow + 0.004 * cuff)
       }
       const outer = Math.sin(a), front = Math.cos(a)
-      const shoulderCap = .0042 * bell((s-.085)/.14) * (.66+.34*outer)
+      const shoulderCap = .0054 * bell((s-.085)/.135) * (.63+.37*outer)
       const upper = .0038 * bell((s-.31)/.17) * (1+.18*front)
-      const fore = .0036 * bell((s-hinge-.13-.029*outer)/.14) * (1+.18*outer)
+      const fore = .0028 * bell((s-hinge-.13-.029*outer)/.14) * (1+.18*outer)
       const wrist = .002 * smooth(s,.72,.95) * (p.sleeve ? 1 : .65)
       let more = off + fold + shoulderCap + upper + fore + wrist
       if (p.sleeve && below) {
         const inner = Math.max(0,front), crook = bell((s-hinge-.013*outer)/.034)
         const biceps = bell((s-hinge+.19)/.135)*inner**2
         const brachial = bell((s-hinge-.117+.035*front)/.127)*(.5+.5*outer)
-        more += .0038*biceps + .0034*brachial + crook*(.0028-.0054*inner**3)
+        more += .0038*biceps + .0027*brachial + crook*(.0012-.0054*inner**3)
         more += .0022*bell((s-.946)/.026)*Math.max(0,-front)**5
       }
       if (p.quilt && r > L.cap && r <= L.end) more += puff(p, P.vs[r] * 0.6, f) * 0.8 * smooth(s, 0.02, 0.12) * (1 - smooth(s, 0.93, 1))
@@ -887,11 +1036,14 @@ function stole(p: Body, skin: (f: number, y: number) => [number, number], put: P
   }
 }
 
-/** Where on the chart of the head each card of hair has its root: spread evenly, thinner over the crown where rows crowd. */
+/** Use the same chart for all actors. Concentrate the near-detail budget on
+ * the crown and hairline; avoid spending most of it on the empty neck. */
 export const ROOTS = (() => {
   const out: [number, number][] = []
   for (let i = 1; out.length < CARDS; i++) {
-    const u = (i * 0.7548776662) % 1, v = (i * 0.5698402909) % 1, f = Math.abs(angle(u * 64, 65, HEAD_DENSE)), wide = Math.sin(Math.min(1, v / 0.3) * Math.PI * 0.5) * (1 - HEAD_DENSE + 3 * HEAD_DENSE * (u * 2 - 1) ** 2)
+    const u = (i * 0.7548776662) % 1, v = (i * 0.5698402909) % 1, f = Math.abs(angle(u * 64, 65, HEAD_DENSE))
+    const area = Math.sin(Math.min(1, v / .28) * Math.PI * .5)
+    const wide = area * mix(1, .26, smooth(v,.20,.43)) * mix(1,.76,smooth(f,1.55,2.7))
     // Never on the face or far down the neck.
     if (v > 0.86 || (v > 0.34 && f < 1.15) || rnd(i, 7) > wide) continue
     out.push([u, Math.max(0.015, v)])
@@ -906,13 +1058,21 @@ function hair(p: Body, skin: Skin, put: Put) {
   const R = p.head, whorl = [0.012, top + 0.004, mix(at(R, top - 0.03, 2), at(R, top - 0.03, 5), 0.66)], knot = p.extra && p.extra.kind !== 'pack' ? p.extra.rows[p.extra.kind === 'bun' ? p.extra.rows.length >> 1 : 0] : null
   const rows = H.map.length, cols = H.map[0].length
   /** length, lift of the tip, width, curl */
-  const [long, lift, wide, wild] = ({ short: [0.032, 0.0035, 0.016, 0.35], back: [0.04, 0.0022, 0.016, 0.12], part: [0.044, 0.0032, 0.017, 0.18], bob: [0.07, 0.003, 0.018, 0.06], afro: [0.009, 0.0055, 0.013, 1.6], curls: [0.02, 0.006, 0.017, 1.5], crop: [0.006, 0.0014, 0.012, 0.3], none: [0, 0, 0, 0] } as Record<Style, number[]>)[H.style]
+  const [long, lift, wide, wild] = ({ short: [.038,.007,.023,.47], back: [.04,.003,.015,.15], part: [.044,.005,.021,.23], bob: [.07,.003,.018,.06], afro: [.012,.006,.02,1.6], curls: [.031,.007,.026,1.5], crop: [.008,.002,.013,.3], none: [0,0,0,0] } as Record<Style, number[]>)[H.style]
   for (let i = 0; i < CARDS; i++) {
     const [u, v] = ROOTS[i], at0 = (a: number, e: number) => +(H.map[clamp(Math.floor(v * rows) + a, 0, rows - 1)][(Math.floor(u * cols) + e + cols) % cols]) / 9, has = Math.min(at0(0, 0), at0(1, 0), at0(0, u < 0.5 ? 1 : -1))
-    const hide = has < 0.8 || (v > 0.7 && H.style !== 'bob')
+    // The white curls are as light as the skin. Their dye matte cannot
+    // describe coverage; trace the part and temples in the original chart.
+    const lateral = Math.abs(u-.5), grey = H.style === 'curls'
+    const covered = grey ? v < .154 + .26*smooth(lateral,.195,.275) + .21*smooth(lateral,.30,.41)
+      : has >= .8 || (v < .27 && at0(0,0) >= .9 && at0(0,u < .5 ? 1 : -1) >= .75)
+    const hide = !covered || (v > 0.7 && H.style !== 'bob') || (p.ear && lateral>.29 && v>.365 && v<.64)
     const { p: o, n } = skin(u, v), down = smooth(-o[1], -brow - 0.02, -eye + 0.02)
+    const brushed = H.style === 'short' && v < .235 && o[2] < whorl[2]
     let gx: number, gy: number, gz: number
     if (H.style === 'back' || (H.style === 'crop' && knot)) { const k = knot ? [knot[1], knot[0], knot[3]] : [0, chin + 0.02, at(R, chin + 0.03, 5)]; gx = (k[0] - o[0]) * 0.8; gy = (k[1] - o[1]) * (o[2] < whorl[2] ? 0.35 : 1); gz = k[2] - o[2] }
+    else if (brushed) { gx = -.036 + .35*o[0]; gy = .103; gz = .076 }
+    else if (grey) { gx = o[0] + .019; gy = -.029 - .045*down; gz = .031 - .043*Math.max(0,-n[2]) }
     else if (H.style === 'part') { gx = o[0] + 0.028; gy = -0.02 - 0.12 * down; gz = 0.03 + 0.03 * down }
     else if (H.style === 'bob') { gx = o[0] * 0.4 * (1 - down); gy = -0.09; gz = 0.012 * (1 - down) }
     else { gx = o[0] - whorl[0]; gy = o[1] - whorl[1]; gz = (o[2] - whorl[2]) * (o[2] < whorl[2] ? 1.25 : 0.6) + 0.02 * down; gy -= 0.05 * down }
@@ -921,14 +1081,20 @@ function hair(p: Body, skin: Skin, put: Put) {
     const d = gx * n[0] + gy * n[1] + gz * n[2]; gx -= n[0] * d; gy -= n[1] * d; gz -= n[2] * d
     const l = Math.hypot(gx, gy, gz) || 1; gx /= l; gy /= l; gz /= l
     const sx = gy * n[2] - gz * n[1], sy = gz * n[0] - gx * n[2], sz = gx * n[1] - gy * n[0]
-    const len = long * (0.65 + 0.7 * rnd(i, 1)), up = lift * (.15 + .7 * rnd(i, 2)), half = wide * (.012 + .025 * rnd(i, 5)), R0 = 0.095
+    const loose = rnd(i, 2)**3, lay = brushed ? .71 : H.style==='afro' ? .92 : grey ? .55 : .36+.3*loose
+    const len = long * (.54 + .51 * rnd(i, 1)), up = lift * (.12 + .8 * loose) * lay
+    const half = wide * (.014 + .033 * rnd(i, 5)), R0 = .095
+    const bend = (rnd(i,6)-.5)*(wild>1 ? .42 : .12), twist = (rnd(i,10)-.5)*1.55
     for (let r = 0; r < CARD_ROWS; r++) for (let c = 0; c < 2; c++) {
       // Small arches stand proud of the scalp before the tips fall back.
       const t = r / (CARD_ROWS - 1), s = t * len - 0.004
-      const arch = Math.min(.003, long * .09) * Math.sin(Math.PI * t) * (.55 + rnd(i, 8))
-      const h = arch + mix(-0.0015, up, t ** 0.8) - (s * s) / (2 * R0) * (H.style === 'afro' || H.style === 'curls' ? 0.3 : 0.9), w = half * (c ? 1 : -1) * (1 - t * t) * (hide ? 0 : 1)
-      // Curls turn about their own way.
-      const turn = wild > 1 ? t * 2.2 * (rnd(i, 6) - 0.5) : 0, cw = Math.cos(turn) * w, nw = Math.sin(turn) * w
+      const arch = Math.min(.0033, long * .15) * Math.sin(Math.PI * t) * (.3 + rnd(i, 8)) * lay
+      const h = arch + mix(-.0012, up, t ** .8) - (s * s) / (2 * R0) * (wild > 1 ? .7 : 1.06)
+      const w = half * (c ? 1 : -1) * (1 - t * t)
+      // Bend the centreline as well as turning the ribbon. A ribbon flat
+      // against the scalp vanishes precisely where it breaks the silhouette.
+      const turn = twist + t*bend*4, arc = len*bend*Math.sin(t*Math.PI)
+      const cw = Math.cos(turn)*w + arc, nw = Math.sin(turn)*w
       if (hide) put(P, i * CARD_ROWS + r, c, o[0], o[1], o[2]); else put(P, i * CARD_ROWS + r, c, o[0] + gx * s + n[0] * (h + nw) + sx * cw, o[1] + gy * s + n[1] * (h + nw) + sy * cw, o[2] + gz * s + n[2] * (h + nw) + sz * cw, mix(0.85, 1, t), [n[0] * 0.9 + gx * 0.25 * t, n[1] * 0.9 + gy * 0.25 * t, n[2] * 0.9 + gz * 0.25 * t])
     }
   }
@@ -959,6 +1125,26 @@ export function shape(p: Body): Shape {
       const amount = underPeak ? 0 : .065 + .62 * Math.max(side, .76 * brow)
       const a = i + (c ? -3 : (H.cols - 2) * 3), b = i + (c === H.cols - 1 ? -(H.cols - 2) * 3 : 3)
       for (const j of [i, i + 2]) position[j] = mix(src[j], (src[j - H.cols * 3] + src[j + H.cols * 3] + src[a + j - i] + src[b + j - i]) * .25, amount)
+    }
+  }
+  // Fair the bend under the chin in the sagittal plane. The next ring
+  // can be several times as far away as the preceding one. Average both
+  // coordinates so the turn is spread over the shorter intervals too.
+  const tip = fineRow(CHIN_ROW)
+  for (let pass = 0; pass < 3; pass++) {
+    const stride = 3*H.cols, src = position.slice((tip-5)*stride,(tip+5)*stride)
+    for (let c = 0; c < H.cols; c++) {
+      const d = Math.abs(headU[c]-32), front = 1-smooth(d,6,16)
+      const angle = smooth(d,8,15)*(1-smooth(d,23,29))
+      if (!front && !angle) continue
+      for (let r = -4; r <= 3; r++) {
+        const weight = bell(r/3.3)
+        for (let axis = 0; axis < 3; axis++) {
+          const amount = weight*((axis ? .62*front : 0)+.72*angle)
+          const j = (r+5)*stride + c*3 + axis
+          position[(tip-5)*stride+j] = mix(src[j], (src[j-stride]+src[j+stride])*.5, amount)
+        }
+      }
     }
   }
   normals(H, position, normal)
@@ -1011,7 +1197,10 @@ export function shape(p: Body): Shape {
       const i = (H.at + r * H.cols + c0) * 3 + axis
       return mix(position[i], position[i+3], fc)
     }
-    const forward = Math.max(0, k), hi = p.face[6] + .019 - .031*k + .009*s
+    // Leave enough material above the rolled edge for the drape to pass
+    // outside a raised collar before resting on the shoulders.
+    const forward = Math.max(0, k), hi = Math.max(p.face[6] + .019 - .031*k + .009*s, line + .027 + .006*(1-k))
+    const raised = 1 - smooth(p.face[6] - p.collar[1], .016, .042)
     const lo = Math.min(hi - .049, line - .034 - .026 * forward ** 2 + .009*s)
     const [x1,z1] = shoulders(f, lo)
     let a = fineRow(MOUTH_ROW - 3)
@@ -1029,8 +1218,13 @@ export function shape(p: Body): Shape {
       const fall = .0033*Math.sin(fold) + .0013*Math.sin(2*fold + .6) + .002*Math.cos(7*f + t)
       const u = smooth(t, .31, 1), [hx,hz] = atHeight(y), [sx,sz] = shoulders(f, y)
       const x = mix(mix(x0, hx, .52), x1, u), z = mix(mix(z0, hz, .52), z1, u)
-      const clear = Math.max(0, (hx-x)*s - (hz-z)*k, ((sx-x)*s - (sz-z)*k)*smooth(t,.34,.7))
-      const off = r > end ? .0008 : mix(-.004, .006 + fall + .002*bell((t-.91)/.07), smooth(t,0,.29)) + clear
+      // The rear of a padded collar rises higher than its front. Let the
+      // extra allowance follow its height, fading out above the rolled hem.
+      const shoulder = mix(smooth(t,.34,.7), smooth(line-y,-.024,-.009), raised)
+      const clear = Math.max(0, (hx-x)*s - (hz-z)*k, ((sx-x)*s - (sz-z)*k)*shoulder)
+      const back = Math.max(0,-k)
+      const ease = raised * (.003 + (p.quilt ? .009 + .008*back : 0)) * bell((y-line-.012*back)/.022)
+      const off = r > end ? .0008 : mix(-.005, .006 + fall + .002*bell((t-.91)/.07) + ease, smooth(t,0,.29-.06*raised)) + clear
       put(wrap, r, c, x + s * off, y, z - k * off, r > end ? .58 : .84 + .08*t + fall*11)
     }
   }
@@ -1173,10 +1367,16 @@ function weights(p: Body, pos: Float32Array, out: Float32Array) {
         // The front of the mandible travels with the head, not halfway
         // with the chest. Release it over the underside into the throat.
         const row = headV[Math.floor((i - P.at) / P.cols)]
-        const jaw = (1 - smooth(row, CHIN_ROW - 1, CHIN_ROW + 4)) * (1 - smooth(Math.abs(f), .72, 1.65))
+        const side = smooth(Math.abs(f), .62, 1.83)
+        const jaw = (1 - smooth(row, CHIN_ROW - .5 - 1.4*side, CHIN_ROW + 4 - .7*side)) * (1 - smooth(Math.abs(f), 1.38, 2.45))
         w[1] = mix(w[1], 1, jaw)
+        // The chin and jaw angle move as a unit above even a tall collar.
+        // A jacket must not pin the cheek to the chest as the head turns.
+        const clearance = y - neckline(p, f)
+        w[1] *= mix(smooth(clearance,.004,.046),smooth(clearance,-.005,.023),jaw)
+      } else {
+        w[1] *= smooth(y - neckline(p, f), .004, .046)
       }
-      w[1] *= smooth(y - neckline(p, f), .004, .046)
       w[0] = 1 - w[1]
     }
     else if (P.id === 'torso' || P.id === 'stole') {
@@ -1204,7 +1404,11 @@ function weights(p: Body, pos: Float32Array, out: Float32Array) {
       const t = ((x - s[0]) * (h[0] - s[0]) + (y - s[1]) * (h[1] - s[1])) / Math.hypot(h[0] - s[0], h[1] - s[1])
       const el = Math.hypot(e[0] - s[0], e[1] - s[1]), wl = Math.hypot(h[0] - s[0], h[1] - s[1])
       const k = smooth(t, el - 0.068, el + 0.068), a = p.sleeve ? smooth(t, wl-.064,wl) : .45*smooth(t,wl-.025,wl+.02)
-      w[0] = smooth(-t, -0.02, 0.05) * 0.6; w[2] = k * (1 - a); w[3] = k * a; w[1] = 1 - w[0] - w[2] - w[3]
+      // The lower edge of a short sleeve must follow the upper arm as a
+      // ring. Blending that edge towards the chest pinches the armhole.
+      const row = Math.floor((i - P.at) / P.cols)
+      w[0] = smooth(-t, -.047, .046) * .74 * (1-smooth(row,L.cap,L.step-2))
+      w[2] = k * (1 - a); w[3] = k * a; w[1] = 1 - w[0] - w[2] - w[3]
     } else if (P.id.startsWith('shoe')) {
       const a = J[right ? 'ankleR' : 'ankleL'], ball = J[right ? 'ballR' : 'ballL']
       w[2] = smooth(-z, -ball[2] - 0.02, -ball[2] + 0.035); w[0] = smooth(y, a[1] - 0.01, a[1] + 0.04) * 0.5 * (1 - w[2]); w[1] = 1 - w[0] - w[2]
@@ -1214,6 +1418,42 @@ function weights(p: Body, pos: Float32Array, out: Float32Array) {
       w[1] = 1 - w[2]; w[0] = 0
     }
     for (let k = 0; k < 4; k++) out[i * 4 + k] = w[k]
+  }
+  easeNeckWeights(p, pos, out)
+}
+
+/** A raised collar and the jaw taper can release the same strip of skin
+ * together. Bound the change of head weight per unit of surface distance.
+ * At a 0.6 rad turn the target allows about 1.34 edge lengths of extra
+ * travel from rotation. Pitch has a shorter range, so count about a third
+ * of the vertical lever arm. Work once per body, before weight quantisation. */
+function easeNeckWeights(p: Body, pos: Float32Array, out: Float32Array) {
+  const h = partOf('head'), last = h.rows - 1, first = fineRow(EYE_ROW + 4)
+  const limit = new Float64Array(h.rows), fromHead = new Float64Array(h.rows)
+  const [, pivotY, pivotZ] = p.joints.head
+  for (let col = 0; col < h.cols; col++) {
+    const start = h.at + col
+    fromHead[first] = out[4 * (start + first * h.cols) + 1]
+    let steep = false
+    for (let r = first + 1; r <= last; r++) {
+      const i = start + r * h.cols, a = 3 * i, b = a - 3 * h.cols
+      const step = Math.hypot(pos[a] - pos[b], pos[a + 1] - pos[b + 1], pos[a + 2] - pos[b + 2])
+      const arm = Math.hypot(pos[a], pos[a + 2] - pivotZ, .32 * (pos[a + 1] - pivotY))
+      limit[r] = 2.23 * step / Math.max(.03, arm)
+      const w = out[4 * i + 1]
+      fromHead[r] = Math.max(w, fromHead[r - 1] - limit[r])
+      if (fromHead[r] > w) steep = true
+    }
+    if (!steep) continue
+    // Average the two one-sided bounds so the blend spreads up and down
+    // about the original attachment. Leave both end rings untouched.
+    let fromChest = out[4 * (start + last * h.cols) + 1]
+    for (let r = last - 1; r > first; r--) {
+      const j = 4 * (start + r * h.cols)
+      fromChest = Math.min(out[j + 1], fromChest + limit[r + 1])
+      out[j + 1] = .5 * (fromChest + fromHead[r])
+      out[j] = 1 - out[j + 1]
+    }
   }
 }
 

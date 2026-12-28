@@ -78,6 +78,31 @@ it.each([24,30,60])('starts from parallel feet without a deep crouch or a toe sc
   expect(low).toBeLessThan(.02)
 })
 
+it('keeps staggered feet planted through weight transfers, with the head balanced over the hips', () => {
+  const rig = new Rig(compose({head:'woman-jogger',wear:'woman-jogger'})), steps = new Steps(.1,rig.ahead)
+  const act = newAct(), bones = new Float32Array(12*BONES.length)
+  for (const sign of [-1,1]) {
+    steps.stagger = sign*.043
+    steps.reset(0,0,0)
+    const feet = steps.feet.map(f=>[f.x,f.z])
+    expect(feet[1][1]-feet[0][1]).toBeCloseTo(.086*sign,5)
+    let min = Infinity, max = -Infinity, drift = 0
+    for (let frame=0; frame<600; frame++) {
+      steps.update(1/24,0,0,0,0,0)
+      pose(bones,0,rig,steps,act,0,0,0,0,1,frame/24)
+      const hip = point(bones,'pelvis',rig.pelvis)[0]
+      min = Math.min(min,hip); max = Math.max(max,hip)
+      expect(Math.abs(point(bones,'head',rig.head)[0]-hip)).toBeLessThan(.028)
+      for (let i=0;i<2;i++) {
+        const [x,y,z] = point(bones,i?'footL':'footR',rig.balls[i])
+        drift = Math.max(drift,Math.hypot(x-feet[i][0],y-rig.balls[i][1],z-feet[i][1]))
+      }
+    }
+    expect(drift).toBeLessThan(.0001)
+    expect(max-min).toBeGreaterThan(.06)
+  }
+})
+
 function walk(fps: number) {
   const body = bodyOf('woman-trench'), rig = new Rig(body), act = newAct()
   const steps = new Steps(rig.half, rig.ahead, body.tall / 1.75)

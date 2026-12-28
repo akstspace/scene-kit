@@ -14,6 +14,40 @@ function sameWeights(a, b) {
   return true
 }
 
+/** These four rigs share an exaggerated, nearly vertical paw fold in Walk.
+ * Ease the excess pitch before the mixer blends it with the other gaits.
+ * Keep the original action for explicit playback and leave contact keys and
+ * ankle positions untouched. Each copy owns its adjusted tracks. */
+export function walkingClip(T, scene, id, source) {
+  if (!['dog','dog-husky','wolf','fox'].includes(id) || source.name!=='Walk') return source
+  // The clone receives a fresh UUID. Keep its random draws separate from
+  // the traffic and cast streams in a deterministic film.
+  const clip = Math.random.renderCache ? Math.random.renderCache(()=>source.clone()) : source.clone()
+  const q = new T.Quaternion()
+  for (const track of clip.tracks) {
+    const match = /^(IK(Front|Back)Leg[LR])\.quaternion$/.exec(track.name)
+    if (!match) continue
+    const ankle = scene.getObjectByName(match[1])
+    if (!ankle) continue
+    const rest = ankle.quaternion, front = match[2]==='Front'
+    const path = front && clip.tracks.find(t=>t.name===match[1]+'.position')?.createInterpolant()
+    for (let i=0;i<track.values.length;i+=4) {
+      q.fromArray(track.values,i).normalize()
+      const pitch = q.angleTo(rest)
+      if (pitch < .095) continue
+      // As the wrist passes the shoulder, uncurl the paw for landing. Use
+      // forward travel in bind space: both feet follow the same curve even
+      // when the swing spans the loop boundary. The toe stays clear earlier.
+      const reach = path ? path.evaluate(track.times[i/4])[2]-ankle.position.z : 0
+      const uncurl = path ? T.MathUtils.smoothstep(reach,-.1,.62) : 0
+      const soften = (front ? .47 : .39)*T.MathUtils.smoothstep(pitch,.095,.85)
+      const level = .65*uncurl*T.MathUtils.smoothstep(pitch,.095,.36)
+      q.slerp(rest,soften+(1-soften)*level).normalize().toArray(track.values,i)
+    }
+  }
+  return clip
+}
+
 function bond(copies, head, pull) {
   if (!pull && (copies.length === 1 || copies.every(v => sameWeights(copies[0], v)))) return
   const joints = new Map()
@@ -82,7 +116,7 @@ function walkPaws(T, skeleton, sites) {
   }
 }
 
-function bindRig(T, { skeleton, meshes }, id) {
+function bindRig(T, { skeleton, meshes }, id, automatic) {
   const sites = new Map(), p = new T.Vector3()
   for (const mesh of meshes) {
     const { position, skinIndex, skinWeight } = mesh.geometry.attributes
@@ -104,10 +138,15 @@ function bindRig(T, { skeleton, meshes }, id) {
     bond(copies, head, pull)
   }
   if (id === 'dog' || id === 'dog-husky') return walkPaws(T, skeleton, sites)
+  if (automatic && (id==='fox' || id==='wolf')) {
+    const support = walkPaws(T,skeleton,sites)
+    if (support) return explicit => { if (!explicit) support() }
+  }
 }
 
-// Run once before refinement. Only the two dogs need a post-mixer callback.
-export function bindAnimal(T, scene, id) {
+// Run once before refinement. Preserve the fox and wolf's explicitly
+// requested clips, including when a film switches out of the automatic gait.
+export function bindAnimal(T, scene, id, automatic=false) {
   const rigs = []
   scene.traverse(mesh => {
     if (!mesh.isSkinnedMesh || !mesh.geometry.attributes.skinWeight || !mesh.geometry.attributes.skinIndex) return
@@ -119,6 +158,6 @@ export function bindAnimal(T, scene, id) {
     if (!rig) rigs.push(rig = { skeleton, meshes: [] })
     rig.meshes.push(mesh)
   })
-  const updates = rigs.map(rig => bindRig(T, rig, id)).filter(Boolean)
-  if (updates.length) return () => { for (const update of updates) update() }
+  const updates = rigs.map(rig => bindRig(T, rig, id, automatic)).filter(Boolean)
+  if (updates.length) return explicit => { for (const update of updates) update(explicit) }
 }

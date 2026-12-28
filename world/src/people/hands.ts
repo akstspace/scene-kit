@@ -8,7 +8,9 @@ export const HANDS = {
   half: { thumb: { over: 0.2, down: 0.42, roll: 0.5, bend: [0.45, 0.36] }, fingers: [curl(0.6, 0.95, 0.45, 0.02), curl(0.72, 1.05, 0.5), curl(0.8, 1.1, 0.52, -0.03), curl(0.84, 1.08, 0.52, -0.08)] },
   phone: { thumb: { over: 0.05, down: 0.75, roll: 0.55, bend: [0.35, 0.3] }, fingers: [curl(0.3, 0.75, 0.5, 0.02), curl(0.36, 0.85, 0.55), curl(0.4, 0.95, 0.6, -0.04), curl(0.45, 1, 0.6, -0.1)] },
   grip: { thumb: { over: 0.55, down: 0.46, roll: 0.82, bend: [0.6, 0.7] }, fingers: [curl(1.2, 1.45, 0.75, 0.02), curl(1.25, 1.5, 0.8), curl(1.28, 1.52, 0.8, -0.04), curl(1.3, 1.5, 0.8, -0.08)] },
-  flat: { thumb: { over: -0.12, down: 0.12, roll: 0.3, bend: [0.12, 0.1] }, fingers: [curl(0.16, 0.24, 0.14, 0.05), curl(0.18, 0.26, 0.15), curl(0.2, 0.3, 0.16, -0.05), curl(0.22, 0.32, 0.18, -0.12)] },
+  // A supported hand: the thumb falls alongside the palm, with the pads of
+  // the fingers just below the heel. A gripping thumb props the whole hand up.
+  flat: { thumb: { over: .065, down: -.012, roll: .085, bend: [.068, .048] }, fingers: [curl(.122, .16, .075, .029), curl(.135, .166, .085), curl(.153, .178, .09, -.035), curl(.166, .196, .1, -.08)] },
   open: { thumb: { over: -.052, down: .13, roll: .36, bend: [.11, .073] }, fingers: [curl(.047,.095,.055,-.075), curl(.06,.085,.06), curl(.093,.14,.08,.04), curl(.145,.195,.11,.125)] },
   cup: { thumb: { over: 0.12, down: 0.85, roll: 0.5, bend: [0.45, 0.35] }, fingers: [curl(0.6, 0.9, 0.5, 0.03), curl(0.68, 0.95, 0.52), curl(0.74, 1, 0.54, -0.05), curl(0.78, 1, 0.54, -0.11)] },
 } as const satisfies Record<string, HandPose>

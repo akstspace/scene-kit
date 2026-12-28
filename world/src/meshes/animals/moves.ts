@@ -176,10 +176,13 @@ function beastPose(rig: Rig, a: Act, wob: number) {
     if (sit) { if (hind) { D[1] += -sit * h * 0.42; tilt += -sit * 1.15 } else D[1] += sit * h * 0.2 }
     if (down) { D[1] += down * (hind ? -h * 0.36 : h < 1 ? -h * 0.36 : -h * 0.02 - (i ? 0 : h * 0.12)); tilt += down * (hind ? -1.25 : h < 1 ? 0.25 : 1.45); // cats and dogs stretch their forelegs, cattle fold them
       D[0] += down * h * (hind ? 0.02 : 0.05) }
-    if (rig.curlTail && hind && rest) {
+    if (rig.curlTail && hind) {
       // Bring the hock back and tuck the knee against the belly.
       D[1] = d[1] + f[0] * w - rest * h * 0.31
-      tilt = f[2] * w + rest * 0.64
+      // Let the hock travel over the planted paw. A vertical metatarsal
+      // otherwise locks the stifle straight near the end of the stride.
+      const roll = .39 * Math.atan2(f[0]*w,leg.at[2][0]-d[0])
+      tilt = f[2] * w + rest * .64 - (1-rest)*roll
       D[0] = d[0] + f[1] * w + rest * 0.014
     }
     reach(leg, B.legs + i * 3, root, hy, hz, D[0], D[1], tilt)

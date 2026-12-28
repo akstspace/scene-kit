@@ -27,6 +27,8 @@ export class Steps {
   hip = 0; drawn = -1
   /** Steps faster, and so shorter, than others at the same speed */
   quick = 1
+  /** Initial fore/aft offset of each ball, as a fraction of body scale. */
+  stagger = 0
   private busy = false
   private launch = 0
 
@@ -38,8 +40,9 @@ export class Steps {
     this.phase = phase; this.going = this.launch = 0; this.busy = false; this.drawn = -1
     for (let i = 0; i < 2; i++) {
       const f = this.feet[i], s = i ? -1 : 1
-      f.x = x + Math.cos(heading) * s * this.half + Math.sin(heading) * this.ahead
-      f.z = z + Math.sin(heading) * s * this.half - Math.cos(heading) * this.ahead
+      const forward = this.ahead + s * this.stagger * this.size
+      f.x = x + Math.cos(heading) * s * this.half + Math.sin(heading) * forward
+      f.z = z + Math.sin(heading) * s * this.half - Math.cos(heading) * forward
       f.y = land.at(f.x, f.z); f.yaw = heading; f.air = false; f.up = f.pitch = 0; f.load = 1
     }
   }

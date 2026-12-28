@@ -23,7 +23,10 @@ export default function wolf(x, h, z, tint) {
   const shin = plume((h-.72)/.34, (z-1.039+.09*(h-.7))/.073, (a-.33)/.082)
   const legs = plume((h-.48)/.45, (a-.31)/.22) * (1-Math.exp(-95*h*h))
   const dark = .38*saddle + .59*brush + .66*orbit + .29*bridge + .44*ear + .38*shin
-  const light = .31*bib + .32*cheek + .4*brow + .42*hollow + .29*legs
+  // The throat tuft overlaps the chest on this rig. Shade the short pale
+  // tips like the fur behind them, through both sides of the skin split.
+  const throat = plume(x/.224, (h-1.665)/.163, (z-1.723)/.187)
+  const light = .19*bib - .37*throat + .32*cheek + .4*brow + .42*hollow + .29*legs
   const ash = 1 + light - dark + .085*grain*(saddle+flank)
   const buff = .18*flank + .13*legs + .23*hollow + .11*brow + .055*cheek
   tint.r *= ash*1.065 + buff

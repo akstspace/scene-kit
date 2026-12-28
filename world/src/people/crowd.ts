@@ -3,7 +3,8 @@ import type { Roads } from '../world/roads'
 import { Bikes } from './bike'
 import { castOf, keepsLeft, may, type Member, type Where } from './cast'
 import { EXTRA, Figures, STRIDE } from './figures'
-import { blinkAt, EYES, glanceAt } from './eyes'
+import { ARCS, blinkAt, fittedEyes, glanceAt, IRIDES } from './eyes'
+import { expressionFit } from './likeness'
 import { breathe, prepareHands } from './hands'
 import { Rig, grasp, pose } from './pose'
 import { HATS, PROPS, Props, fit, type Fit, type Prop } from './props'
@@ -149,8 +150,13 @@ export class Crowd {
     p.act.carry = held ? 1 : 0; p.act.strap = !held && d.stole?.[0] === 'straps' && doing === Do.Walk && rnd() < 0.16 ? 1 : 0; p.act.cup = 0
     if (doing !== Do.Ride && who.wear !== 'robe' && !d.small && rnd() < (doing === Do.Walk ? 0.09 : 0.16)) { p.act.cup = 1; put('cup', CUPS) }
     set('hand', ...tone, 0); set('eye', ...body.eye)
-    const eyes = EYES[HEADS[who.head].pic]
+    set('orbit', body.face[0], body.face[3], body.skirt ? body.joints.kneeR[1] : 0, 0)
+    set('arc', ...ARCS[HEADS[who.head].pic])
+    const fit = expressionFit(who.head, body.face)
+    set('jaw', ...fit.jaw); set('smile', ...fit.smile); set('rim', ...fit.rim)
+    const eyes = fittedEyes(HEADS[who.head].pic, who.head)
     set('lids', ...eyes.slice(0, 4)); set('iris', ...eyes.slice(4))
+    set('stroma', ...IRIDES[who.head])
     // Opaque shades are part of this head atlas. Leave the lens surface intact.
     if (HEADS[who.head].pic === 'man-tourist') a[row + EXTRA.eye * 4] = -body.eye[0]
     const s = d.stole; if (s?.[1]) { c.set(any(s[1])); set('stole', c.r, c.g, c.b, s[2] ? any(s[2]) : 0) } else if (s) { const k = row + EXTRA.dyeA * 4; set('stole', a[k] * body.dye[0][0], a[k + 1] * body.dye[0][1], a[k + 2] * body.dye[0][2], a[k + 3]) }
@@ -187,6 +193,7 @@ export class Crowd {
       c.set(this.mine[0]); [c.r, c.g, c.b].forEach((v, i) => { a[row + EXTRA.dyeA * 4 + i] = Math.min(12, v / Math.max(0.004, body.dye[0][i])) }); a[row + EXTRA.dyeA * 4 + 3] = 0
       c.set(this.mine[1]); const tone = [c.r, c.g, c.b]
       tone.forEach((v, i) => { a[row + EXTRA.skin * 4 + i] = v / cloth[i]; a[row + EXTRA.hand * 4 + i] = v }); a[row + EXTRA.who * 4 + 3] = Math.max(-0.6, Math.min(0.6, (tone[0] + tone[1] + tone[2]) / Math.max(0.01, body.tone[0] + body.tone[1] + body.tone[2]) - 1))
+      p.steps.stagger = at.ride ? 0 : (p.id%2 ? -.043 : .043)
       p.steps.reset(at.x, at.z, at.heading); p.act.cup = p.act.carry = p.act.strap = 0
     }
     // Set down somewhere else: start with both feet there.
@@ -248,6 +255,7 @@ export class Crowd {
     f.bones[k + 3] = faceValue(act.eyeY ?? (-0.6 * act.phone + 0.15 * flick), -1)
     f.bones[e + EXTRA.fixation * 4] = faceValue(act.converge ?? .27 * act.phone, 0)
     f.bones[e + EXTRA.fixation * 4 + 1] = faceValue(act.lipRound, -1)
+    f.bones[e + EXTRA.orbit * 4 + 3] = act.sit
     const m = l === 0 ? f.near : l === 1 ? f.mid : f.far, i = m.count++, a = m.instanceMatrix.array, j = i * 16
     // Turn to the heading, lean into bends about the wheels, scale.
     const s = p.scale, sn = Math.sin(p.heading), cs = Math.cos(p.heading), ls = Math.sin(-p.lean), lc = Math.cos(p.lean)

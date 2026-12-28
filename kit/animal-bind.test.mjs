@@ -5,7 +5,10 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import library from './library/index.json' with { type: 'json' }
-import { bindAnimal } from './animal-bind.mjs'
+import { bindAnimal, walkingClip } from './animal-bind.mjs'
+import { roundFeatures } from './pelage/features.mjs'
+import { refineSkin } from './animal-contour.mjs'
+import { preserveWinding } from './animal-winding.mjs'
 
 async function animal(id) {
   const { file, tall } = library.find(a => a.id === id)
@@ -107,6 +110,58 @@ for (const [id, x, y, z] of [['dog',.220,2.707,2.087], ['dog-husky',.204,2.683,1
     }
   })
 }
+
+for (const id of ['dog','dog-husky','wolf','fox']) test(`${id} eases paw pitch only on automatic walks`, async () => {
+  const {scene,clips,meshes,mixer,tall} = await animal(id)
+  const walk = clips.find(c=>c.name==='Walk'), saved = walk.clone()
+  const eased = walkingClip(T,scene,id,walk)
+  const box = new T.Box3().setFromObject(scene), metres = tall/(box.max.y-box.min.y)
+  assert.notEqual(walk,eased)
+  for (const clip of clips) if (clip!==walk) assert.equal(walkingClip(T,scene,id,clip),clip)
+  let feet = 0
+  for (const [i,track] of eased.tracks.entries()) {
+    assert.deepEqual(walk.tracks[i].values,saved.tracks[i].values)
+    if (!/^IK(Front|Back)Leg[LR]\.quaternion$/.test(track.name)) {
+      assert.deepEqual(track.values,saved.tracks[i].values); continue
+    }
+    feet++
+    const ankle = scene.getObjectByName(track.name.split('.')[0]), rest = ankle.quaternion
+    const path = eased.tracks.find(t=>t.name===ankle.name+'.position').createInterpolant()
+    let peak = 0, landing = 0
+    for (let j=0;j<track.values.length;j+=4) {
+      const before = new T.Quaternion().fromArray(saved.tracks[i].values,j)
+      const after = new T.Quaternion().fromArray(track.values,j)
+      if (before.angleTo(rest)<.08) assert.ok(after.equals(before))
+      const [,y,z] = path.evaluate(track.times[j/4])
+      if (ankle.name.startsWith('IKFront') && z-ankle.position.z>.54 && y-ankle.position.y>.055) {
+        // The wrist is still in the air but the foot should already have
+        // levelled, rather than snapping flat on the last key before contact.
+        assert.ok(after.angleTo(rest)<.19, `${ankle.name} at ${track.times[j/4]}`)
+        landing++
+      }
+      peak = Math.max(peak,after.angleTo(rest))
+    }
+    assert.ok(peak>.45 && peak<.78)
+    if (ankle.name.startsWith('IKFront')) assert.ok(landing>=3)
+  }
+  assert.equal(feet,4)
+  roundFeatures(T,scene,id)
+  const step = bindAnimal(T,scene,id,true), sole = [], p = new T.Vector3()
+  for (const m of meshes) refineSkin(T,m.geometry,true)
+  preserveWinding(T,scene)
+  for (const m of meshes) {
+    const {position} = m.geometry.attributes
+    for (let i=0;i<position.count;i++) if (position.getY(i)<.04) sole.push([m,i])
+  }
+  mixer.clipAction(eased).play()
+  for (let i=0;i<96;i++) {
+    mixer.update(eased.duration/96);step?.();scene.updateMatrixWorld(true)
+    for (const [m,j] of sole) {
+      m.getVertexPosition(j,p).applyMatrix4(m.matrixWorld)
+      assert.ok((p.y-box.min.y)*metres>-.001,`${id} frame ${i} clearance ${(p.y-box.min.y)*metres}`)
+    }
+  }
+})
 
 for (const id of ['dog', 'dog-husky']) test(`${id} corrects only the walking paw that needs clearance`, async () => {
   const { scene, meshes, tall, clips, mixer } = await animal(id)

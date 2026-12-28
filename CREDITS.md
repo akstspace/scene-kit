@@ -13,6 +13,7 @@ Scene Kit's source code is distributed under the [MIT license](LICENSE). Keep th
 
 - [Poly Haven](https://polyhaven.com/license) — CC0 models and surface materials, including street furniture, the armchair, the covered car and the utilities in `models/`. Some images have been resized, renamed or stripped of authoring metadata.
 - [Quaternius](https://quaternius.com/packs/ultimateanimatedanimals.html) — Ultimate Animated Animal Pack and [Farm Animal Pack](https://poly.pizza/bundle/Farm-Animal-Pack-1kUvRTPLzT), CC0. The animal files are named for their library IDs.
+- `world/src/textures/guard.webp` is an original AI-generated guard hair study processed into a seamless linear data map. Its 1024² luminance samples have mean 127 and standard deviation 38 in bytes.
 - The [portrait notes](world/src/textures/portrait/README.md) and [human surface notes](world/src/textures/HUMAN-SURFACES.md) describe generated detail maps, calibration and fictional character work. Landmark recipes are in `tools/landmarks/`.
 - The [sound effect index](kit/library/sfx/index.json) identifies the library clips by purpose and duration. It does not contain individual source licenses. The same limitation applies to some legacy textures. Verify provenance before repackaging individual assets as a separate library.
 

@@ -25,6 +25,7 @@ export function animal(id: AnimalId, coat = 0): Animal {
 }
 
 interface Kind { near: THREE.InstancedMesh; far: THREE.InstancedMesh }
+const hairRepeat: Partial<Record<AnimalId,number>> = { cat:.086, dog:.129, squirrel:.072, cow:.195, goat:.17 }
 const still = new THREE.Matrix4()
 /** Draws up to `size` animals of any kind: two calls for every kind that is about. Fill `bones` (see moves.ts), then `add` each one. */
 export class Herd {
@@ -50,6 +51,9 @@ export class Herd {
         for (const n of Object.keys(from.attributes)) g.setAttribute(n, from.attributes[n])
         g.setIndex(from.index)
         g.setAttribute('row', new THREE.InstancedBufferAttribute(new Float32Array(this.size), 1).setUsage(THREE.DynamicDrawUsage))
+        const nap = new THREE.InstancedBufferAttribute(new Float32Array(this.size * 2), 2)
+        for (let i=0; i<this.size; i++) nap.setXY(i,hairRepeat[id] ?? 1,a.rig.high)
+        g.setAttribute('groom',nap)
         const m = new THREE.InstancedMesh(g, this.skin.look, this.size)
         for (let i = 0; i < this.size; i++) m.setMatrixAt(i, still)
         m.customDepthMaterial = this.skin.depth

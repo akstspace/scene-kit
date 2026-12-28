@@ -25,6 +25,7 @@ import { Sky } from './world/sky'
 import { ridges } from './world/ridges'
 import { land } from './world/land'
 import { env } from './world/materials'
+import { GUARD, guardMap, loadGuard } from './meshes/animals/guard'
 import { Mirror, ripples, settle, setWaterPlace, stir, waterLook } from './world/water'
 import { advanceWaves, configureWaves, waveOffset } from './world/swell'
 import { configureEffects, effectValue, filmLighting, fx as lighting, type Effects } from './effects/controls'
@@ -223,6 +224,7 @@ const pictures = () => (ready ??= (async () => {
     studio ? null : loadDecals(renderer, tier.texture >= 1024 ? 512 : 256),
     foliage ? loadTrees() : null, studio ? null : loadStreet(),
     film ? loadHandPhotos(renderer) : loadBody(renderer), crowd.load(renderer), afloat.ready,
+    loadGuard(() => renderCache(() => new THREE.Texture())),
   ])
 })())
 
@@ -765,6 +767,7 @@ function hud(ms: number, pose: Pose, distance: number) {
       })
     },
     surfaceInputs: { noise: env.uNoise, wetness: env.uWetness, night: env.uNight, snowCover: env.uSnowCover,
+      guard: guardMap, guardShader: GUARD,
       anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) },
     chamfer,
     lighting(mode: 'studio' | 'daylight') {

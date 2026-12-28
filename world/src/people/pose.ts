@@ -1,7 +1,7 @@
 import { clamp, runBlend } from '../body/gait'
 import { CITY } from '../meshes/vehicles/bike-fit'
 import { handCode } from './hands'
-import { BONES, handFrame, palm, type Body, type Bone } from './shape'
+import { at, BONES, handFrame, handScale, palm, type Body, type Bone } from './shape'
 import type { Steps } from './steps'
 
 /**
@@ -49,7 +49,7 @@ export class Rig {
   readonly balls: V[]
   readonly seatedBalls: V[]
   readonly riseTravel: number
-  readonly hem: { p: V; f: M; /** share of the shank the hem reaches down, 0 above the knee */ below: number; along: number }[]
+  readonly hem: { p: V; f: M; thigh: M; /** share of the shank the hem reaches down, 0 above the knee */ below: number; along: number; compression: number }[]
   /** Sideways angle at which a hanging arm clears the hips */
   readonly spread: number
   readonly half: number; readonly ahead: number
@@ -84,7 +84,13 @@ export class Rig {
       const y = body.skirt ? low : l.b[1], below = clamp((l.b[1] - y) / (l.b[1] - l.c[1]), 0, 1), along = clamp((l.a[1] - y) / (l.a[1] - l.b[1]), 0, 1), p = vec(), f = mat()
       for (let k = 0; k < 3; k++) p[k] = below ? mix(l.b[k], l.c[k], below) : mix(l.a[k], l.b[k], along)
       frame(f, p[0] - l.a[0], p[1] - l.a[1], p[2] - l.a[2], 1, 0, 0)
-      return { p, f, below, along }
+      const thigh = mat()
+      frame(thigh, l.b[0]-l.a[0], l.b[1]-l.a[1], l.b[2]-l.a[2], 1, 0, 0)
+      // Loose cloth settles onto the thighs. Preserve shallower cuts and
+      // compress just the excess depth of a wide, hanging hem.
+      const depth = l.a[2] - at(body.torso,l.a[1]-.5*l.upper,3)
+      const compression = clamp(.108 / Math.max(.06,depth),.57,1)
+      return { p, f, below, along, thigh, compression }
     })
     const hand = this.arms[0].a[1] - this.arms[0].upper - this.arms[0].lower
     let wide = 0
@@ -193,10 +199,13 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
   const seated = Math.max(act.sit, act.ride)
 
   /* ------------------------------------------------------------------- hips */
-  const shift = Math.sin(time * 0.23 + act.seed) // weight moves from one leg to the other while standing
-  const sway = (0.02 * act.sway * Math.sin(a - 0.3) * (1 - 0.6 * k) * go + 0.024 * ease(Math.abs(shift), 0.2, 0.8) * Math.sign(shift) * idle) * (1 - seated)
-  const drop = 0.035 * act.sway * Math.sin(a - 0.3) * go + 0.03 * ease(Math.abs(shift), 0.2, 0.8) * Math.sign(shift) * idle
-  turn(Rp, (0.075 + 0.05 * k) * Math.cos(a) * go * (1 - seated), -0.02 - 0.05 * k * go + act.sit * 0.1 - act.ride * 0.28, -drop * (1 - seated))
+  // Settle onto one hip. The loaded side rises, extending that knee, while
+  // the unloaded one bends. Keep the planted feet fixed during the transfer.
+  const shift = Math.sin(time * .27 + act.seed + .84)
+  const rest = idle * (1 - seated), lean = rest * Math.tanh(2.15 * shift)
+  const sway = .02 * act.sway * Math.sin(a - .3) * (1 - .6 * k) * go * (1 - seated) + .035 * lean
+  const drop = .035 * act.sway * Math.sin(a - .3) * go - .068 * lean
+  turn(Rp, (0.075 + 0.05 * k) * Math.cos(a) * go * (1 - seated) + .081 * lean, -0.02 - 0.05 * k * go + act.sit * 0.1 - act.ride * 0.28, -drop * (1 - seated))
   P[0] = sway; P[2] = rig.pelvis[2] - 0.02 * k * go
 
   // Feet, in the person's own space.
@@ -255,7 +264,7 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
     S[0] += P[0]; S[1] += P[1]; S[2] += P[2]
     A[0] = ankle[i * 3]; A[1] = ankle[i * 3 + 1]; A[2] = ankle[i * 3 + 2]
     const yaw = feet[g + 3]
-    bend(S, A, l.upper, l.lower, side * (0.07 + act.sit * 0.12) - Math.sin(yaw) * 0.6, 0.1, -1, true)
+    bend(S, A, l.upper, l.lower, side * (.07 + act.sit * (rig.body.skirt ? -.095 : .12)) - Math.sin(yaw) * .6, .1, -1, true)
     frame(F1, K[0] - S[0], K[1] - S[1], K[2] - S[2], N[0], N[1], N[2]); from(R1, F1, l.fa); put(b, R1, S[0], S[1], S[2], l.a)
     frame(F1, A[0] - K[0], A[1] - K[1], A[2] - K[2], N[0], N[1], N[2]); from(R1, F1, l.fb); put(b + 1, R1, K[0], K[1], K[2], l.b)
     // A stretched leg takes a swinging foot along; one on the ground stays (the hips came down for it).
@@ -280,7 +289,16 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
         // The two trouser panels share their stitching line with the thigh.
         out.copyWithin(base + 12 * panel, base + 12 * b, base + 12 * (b + 1))
       } else {
-        frame(F1, D[0], -Math.cos(turnBy) * l0, -Math.sin(turnBy) * l0, 1, 0, 0); from(R1, F1, h.f); put(panel, R1, S[0], S[1], S[2], l.a)
+        frame(F1, D[0], -Math.cos(turnBy) * l0, -Math.sin(turnBy) * l0, 1, 0, 0); from(R1, F1, h.f)
+        if (act.sit) {
+          // Support the lap on the thigh even when the garment reaches the
+          // ankle. The lower panel rolls onto the shank in the vertex pass.
+          const fold = ease(act.sit,0,1)
+          frame(F1, K[0]-S[0], K[1]-S[1], K[2]-S[2], 1, 0, 0)
+          from(E1, F1, h.thigh)
+          for (let j=0; j<9; j++) R1[j] = mix(R1[j],E1[j]*(j%3===2 ? h.compression : 1),fold)
+        }
+        put(panel, R1, S[0], S[1], S[2], l.a)
       }
     }
   }
@@ -289,7 +307,7 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
   const breath = time * (1.5 + .15 * Math.sin(act.seed)) + act.seed * 3
   const breathe = (Math.sin(breath) + .18 * Math.sin(2 * breath)) * .006
   const weight = go * (1 - seated)
-  turn(E1, -(act.turn ?? 0) - (0.13 + 0.06 * k) * Math.cos(a - .11) * weight, -act.stoop - 0.05 * k * go + breathe - act.sit * 0.04 - act.ride * 0.1 - act.phone * 0.05, drop * 1.25 * (1 - seated))
+  turn(E1, -(act.turn ?? 0) - (0.13 + 0.06 * k) * Math.cos(a - .11) * weight - .13 * lean, -act.stoop - 0.05 * k * go + breathe - act.sit * .138 - act.ride * 0.1 - act.phone * 0.05, drop * 1.25 * (1 - seated) - .01 * lean)
   times(Rc, Rp, E1)
   apply(C, Rp, rig.spine[0] - rig.pelvis[0], rig.spine[1] - rig.pelvis[1], rig.spine[2] - rig.pelvis[2])
   C[0] += P[0]; C[1] += P[1]; C[2] += P[2]
@@ -297,8 +315,17 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
   apply(T, Rc, rig.head[0] - rig.spine[0], rig.head[1] - rig.spine[1], rig.head[2] - rig.spine[2])
   // Eyes stay on the horizon: the neck takes out most of what the trunk does.
   turn(Rh, -act.look * .9 + .011 * weight * Math.cos(a - .3),
-    -act.nod - act.stoop * .25 + Math.sin(time * .7 + act.seed * 5) * .015 - .012 * weight * Math.sin(2 * a - .2),
-    (act.tilt ?? 0) + Math.sin(time * .31 + act.seed) * .02 + .014 * weight * Math.sin(a - .45))
+    -act.nod - act.stoop * .25 + Math.sin(time * .7 + act.seed * 5) * .015 - .012 * weight * Math.sin(2 * a - .2) - .049 * rest,
+    (act.tilt ?? 0) + Math.sin(time * .31 + act.seed) * .02 + .014 * weight * Math.sin(a - .45) - .032 * lean)
+  // The head sits forward of the chest. Keep room above high collars and
+  // carry the hair tie and anything attached to the head along with it.
+  const clearance = rig.body.face[6] - rig.body.collar[0]
+  const length = rig.body.face[6] - .5 * (rig.arms[0].a[1] + rig.arms[1].a[1])
+  const settle = Math.min(.021, Math.max(0, length - .101) * .65) * ease(clearance, .032, .065)
+  // The head balances over the foot even as the ribcage shifts sideways.
+  T[0] -= .017 * lean
+  T[1] -= settle
+  T[2] -= .009 + .37 * settle
   put(B.head, Rh, C[0] + T[0], C[1] + T[1], C[2] + T[2], rig.head)
   if (rig.hairTie) {
     // Swing about the moving tie. Gravity cancels most head roll, and a
@@ -318,43 +345,60 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
     apply(S, Rc, l.a[0] - rig.spine[0], l.a[1] - rig.spine[1], l.a[2] - rig.spine[2])
     S[0] += C[0]; S[1] += C[1]; S[2] += C[2]
     S[1] += .034 * clamp(act.shrug ?? 0, 0, 1)
+    // The clavicle elevates and protracts as the free arm rises. Keep the
+    // shoulder centre inside the yoke throughout the greeting.
+    const wave = i || act.cup || act.phone || act.pockets || act.ride ? 0 : ease(act.wave ?? 0, 0, 1)
+    S[1] += .015*wave - .008*act.sit
+    S[2] -= .012*wave + .016*act.sit
+    S[0] -= .009*wave
     // Hanging, swinging against the leg on the same side.
     // Upper arm leads the forearm. Small asymmetries belong to a person,
     // never to a frame, and the outside hand clears the advancing thigh.
     const swing = a + .13 + side * .045 * Math.sin(act.seed)
     const fwd = -side * Math.cos(swing) * go * act.swing * (1 + side * .065 * Math.cos(act.seed))
-    const sw = fwd * (.285 + .155 * k) * Math.min(1.2, .3 + q * .6) - .045 - .175 * k + .009 * idle * Math.sin(breath - .48 + i)
-    const el = .215 + .185 * Math.max(0, .3 - side * Math.cos(swing - .33)) * go * (1 - k) + k * (1.395 + .2 * fwd)
-    const ab = rig.spread + .02 * idle + .04 * Math.max(0, -fwd)
+    const sw = fwd * (.285 + .155 * k) * Math.min(1.2, .3 + q * .6) - .045 - .175 * k + .014 * idle * Math.sin(breath - .48 + i) - rest * .011 + side * lean * .075
+    const el = .215 + .102 * rest + side * lean * .063 + .185 * Math.max(0, .3 - side * Math.cos(swing - .33)) * go * (1 - k) + k * (1.395 + .2 * fwd)
+    const ab = rig.spread + .02 * idle + .04 * Math.max(0, -fwd) - .01 * rest - side * lean * .005
     const u = l.upper, w = l.lower
     W[0] = S[0] + side * Math.sin(ab) * (u + w * (1 - 0.5 * k)); W[1] = S[1] - Math.cos(ab) * (Math.cos(sw) * u + Math.cos(sw + el) * w); W[2] = S[2] - Math.sin(sw) * u - Math.sin(sw + el) * w
-    px = side * .17; py = -.1; pz = 1
-    tw = -.13 + .14 * Math.sin(swing - .41) * side * go + .036 * Math.sin(.73*time + act.seed + i)*idle
+    px = side * (.17 + .2 * rest); py = -.1; pz = 1
+    tw = -.13 - .23 * rest + .14 * Math.sin(swing - .41) * side * go + .036 * Math.sin(.73*time + act.seed + i)*idle
     const busy = i ? Math.max(act.carry, act.strap) : Math.max(act.cup, act.phone) // this hand is taken
     if (act.pockets > 0 && busy < 0.5) aim(act.pockets, P[0] + side * (Math.abs(rig.legs[i].a[0]) + 0.075), P[1] + 0.085, P[2] - 0.035, side * 0.7, 0, 1, 0.2)
     // A relaxed hand opens slightly at the forward end of a swing. Closed
     // grasps and explicit gestures continue to own their contact poses.
-    const give = -.075 * fwd + .022 * Math.sin(breath + i * 1.4) * idle
+    const give = -.075 * fwd + .022 * Math.sin(breath + i * 1.4) * idle + .16 * rest
     let hand = handCode('hang', 'half', .074 + .064 * Math.abs(Math.sin(act.seed * 3 + i)) + .53 * k + give)
-    let lap = 0, slope = 0
+    let lap = 0, slope = 0, reachX = 0
     if (act.sit && !act.ride && busy < 1 && act.pockets < 1) {
       // The front of a skirt rotates up with the hem; trousers follow the thigh.
-      // Sample the measured cloth depth halfway to the knee, in bind space.
+      // Take two samples along the cloth. Tapered thighs and flared skirts
+      // can differ by several centimetres between the wrist and fingertips.
       const leg = rig.legs[i], skirt = rig.body.skirt
       const rows = skirt ? rig.body.torso : rig.body.legs[i]
-      let r = 0
-      while (r + 1 < rows.length && rows[r][0] > leg.a[1] - leg.upper * .5) r++
-      const depth = leg.a[2] - rows[r][3]
       const m = base + (B.thighR + i * 8 + (skirt ? 4 : 0)) * 12
-      const along = leg.upper * (.5 + side * .025)
-      const height = depth + .72 * rig.body.hands[i][6]
-      const incline = -out[m + 5]
-      slope = incline + (skirt ? .045 : .095)
+      const handSize = handScale(rig.body.hands[i]), span = .88 * rig.body.hands[i][5]
+      const along = leg.upper * (.414 + side * .013) + (skirt ? .012 : 0), y = leg.a[1] - along
+      const compress = skirt ? mix(1,rig.hem[i].compression,ease(act.sit,0,1)) : 1
+      const depth = (leg.a[2] - at(rows, y, 3))*compress
+      const height = depth + (skirt ? .031 + side*.002 : .035) * handSize
+      const nx = -out[m+2]/compress, ny = -out[m+6]/compress, nz = -out[m+10]/compress
+      const vertical = Math.max(.42,ny)
+      // Follow each trouser leg's splay; over a skirt the hands turn inward.
+      reachX = skirt ? -side*.13 : -out[m+1] - side*.022
+      // The folded edge of shorts stays at the width above the exposed knee.
+      const end = rig.body.shorts ? Math.max(y-span,rig.body.shorts+.02) : y-span
+      const taper = ((leg.a[2] - at(rows, end, 3))*compress - depth) / span
+      // On a broad panel the thumb rests on a fold near the centreline,
+      // leaving the fingertips over the steeper outer part of the drape.
+      slope = clamp((nz-reachX*nx+taper)/vertical,-.85,.85) - (skirt ? .021 : 0)
       lap = ease(act.sit, 0, 1) * (1 - Math.max(busy, act.pockets))
       // Release outwards before dropping alongside the hips.
       const arc = 4 * lap * (1 - lap)
-      aim(lap, P[0] + leg.a[0] + side * .065, P[1] + incline * along - out[m + 6] * height,
-        P[2] - out[m + 9] * along - out[m + 10] * height, side * .55, -.25, 1, -1.15)
+      const lateral = skirt ? side*.023 : nx*height-out[m+1]*along+side*.01
+      const correction = (nx*height-out[m+1]*along-lateral)*nx/vertical
+      aim(lap, P[0] + leg.a[0] + lateral, P[1] - out[m+5] * along + ny * height + correction,
+        P[2] - out[m+9] * along + nz * height, side * .55, -.25, 1, -1.15)
       W[0] += side * .09 * arc; W[1] += .055 * arc
       // Two shapes per hand: pass through hang continuously on the way to flat.
       hand = lap < .35 ? handCode('hang', 'half', hand % 1 * (1 - ease(lap, 0, .35)))
@@ -392,11 +436,10 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
       hand = offer < .24 ? Math.floor(hand) + (hand % 1) * (1 - ease(offer, 0, .24))
         : handCode('hang', 'open', .8 * ease(offer, .24, 1))
     }
-    const wave = i || busy > 0 || act.pockets > 0 || act.ride > 0 ? 0 : ease(act.wave ?? 0, 0, 1)
     const sweep = wave ? Math.sin(act.wavePhase ?? 0) : 0
     if (wave) {
       // Lift in an arc in front of the chest, with the elbow out and below the wrist.
-      aim(wave, S[0] + u * (.83 + .06 * sweep), S[1] + w * .48, S[2] - u * .72, .6, -1, .2, -.55)
+      aim(wave, S[0] + u * (.81 + .06 * sweep), S[1] + w * .53, S[2] - u * .71, .58, -1, .18, -.51)
       W[2] -= w * .65 * 4 * wave * (1 - wave)
       // The hand palette blends two shapes at a time. Relax to hang before opening.
       hand = wave < .3 ? Math.floor(hand) + (hand % 1) * (1 - ease(wave, 0, .3))
@@ -432,7 +475,7 @@ export function pose(buffer: Float32Array<ArrayBuffer>, offset: number, rig: Rig
       // back of the right hand (mirrored on the left). Allow for finger curl.
       const g = lap * (1 - wave) * (1 - offer)
       times(E1, R1, rig.handBind[i])
-      frame(F1, mix(E1[1], -side * .26, g), mix(E1[4], slope + .065, g), mix(E1[7], -1, g),
+      frame(F1, mix(E1[1], reachX, g), mix(E1[4], slope + .018, g), mix(E1[7], -1, g),
         E1[0] * (1 - g), mix(E1[3], side, g), E1[6] * (1 - g))
       from(R1, F1, rig.handBind[i])
     }

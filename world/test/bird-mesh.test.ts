@@ -1,7 +1,26 @@
 import { Ray, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { animal, B } from '../src/meshes/animals'
-import { COVER } from '../src/meshes/animals/flesh'
+import { COVER, Flesh } from '../src/meshes/animals/flesh'
+
+it('keeps the feather chart continuous and advancing over a widening breast at both resolutions', () => {
+  for (const q of [1,.3]) {
+    const form = new Flesh(q)
+    form.profile([[.02,.16,-.1,.12,-.1],[.03,.15,-.06,.08,-.105],[.05,.14,-.02,.05,-.094],[.06,.13,.02,.04,-.055]], {
+      bone:B.body, paint:d=>{d.size=.005+.015*d.u*d.u},
+    })
+    const {position,lie,hide} = form.done().attributes
+    const keel = []
+    for (let i=0;i<position.count;i++) {
+      // The tail cap is also on the centreline, aft of the last keel ring.
+      if (Math.abs(position.getX(i))>1.e-6 || position.getY(i)>.121 || position.getZ(i)>-.05 || Math.abs(lie.getY(i))>1.e-6) continue
+      keel.push([position.getY(i),lie.getX(i)/hide.getY(i)])
+    }
+    keel.sort((a,b)=>b[0]-a[0])
+    expect(keel.length).toBe(q===1 ? 10 : 4)
+    for (let i=1;i<keel.length;i++) expect(keel[i][1]).toBeGreaterThan(keel[i-1][1])
+  }
+})
 
 const birds = ['pigeon', 'crow', 'sparrow', 'parakeet', 'gull', 'chicken', 'heron', 'swan', 'duck', 'cormorant', 'pelican'] as const
 

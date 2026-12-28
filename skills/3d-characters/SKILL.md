@@ -33,6 +33,12 @@ Characters are looked for next to the film, in the folders above it, then in the
 5. **For a story**, what they want, their flaw and how they talk go into the story, not here: skill story-3d-video, `references/series.md`.
 6. Use `say: [{ by: 'mara', text: '...' }]` for timed captions. Speech defaults to off. Follow Voices in story-3d-video before adding an approved `edge` or `elevenlabs` field to the character’s `voice`.
 
+## Designing a new face
+
+For a new cast member, start with a fictional adult portrait. Describe the skull and soft tissue separately: for example, wide temples, a short midface, a low nasal bridge, full cheeks, a broad jaw with a shallow chin and slightly hooded eyes. Choose the closest base by these features. Try a few fixed `kin` values, compare the sheets at the same scale, then save the chosen value. A character file takes an existing face ID. An image path cannot supply a new mesh.
+
+For a **new reusable base**, follow the [face fitting guide](references/face-fitting.md). Keep the original reference private. Compare it directly with an eye-level render, then inspect the three-quarter view and profile. Look at the untextured outline too: if two heads can only be told apart by their hair and colouring, revisit the proportions. Review neutral, blink, closed smile, tooth-bearing smile and speech in sequence before using the face in a film.
+
 ## In a film
 
 ```js

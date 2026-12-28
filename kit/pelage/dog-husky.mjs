@@ -6,31 +6,45 @@ const bell = (d,width) => Math.exp(-(d*d)/(width*width))
 
 export default function husky(x,h,z,tint) {
   const a = Math.abs(x), white = fade(.075,.29,tint.g), dark = 1-white
-  // Silver guard hairs spread down the flanks from a narrow charcoal saddle.
+  // The silver undercoat rises over the ribs and drops again at the haunch.
   const coat = dark*fade(1.81,1.38,z)*fade(.59,1.23,h)
   const plume = fade(-.94,-1.17,z)*fade(1.94,2.28,h)
   const spine = bell(a,.19)*fade(1.74,2.23,h)*(1-plume)
-  const ruff = bell(z-1.27-.42*(h-2.1),.29)*bell(h-2.12,.54)
-  const silver = coat*(.62*fade(.12,.43,a)+.49*ruff-.27*spine+plume*(.23+.82*fade(2.72,3.09,h)))
-
-  // Follow each sloping eye socket, leaving a tapered dark bar between the brows.
-  const face = fade(1.72,1.89,z)*fade(2.37,2.59,h)
-  const u = .5*(a+2.17-z)
-  const lid = bell(u-.221,.095)*bell(h-2.684-.13*(u-.205),.053)
-  const brow = bell(u-.17,.087)*bell(h-2.785,.061)
-  const bar = bell(a,.04+.09*fade(2.67,2.91,h))*bell(h-2.77,.16)
-  const mask = face*(.71*brow-.56*lid-.37*bar+.25*white*fade(2.67,2.58,h))
+  const flank = bell(h-1.39-.35*bell(z-.12,.6),.32)*fade(.19,.38,a)*fade(1.18,.54,z)
+  const ruff = bell(z-1.35-.42*(h-2.1),.28)*bell(h-2.12,.58)
+  const silver = coat*(.47*fade(.12,.43,a)+.61*ruff-.32*spine+plume*(.23+.82*fade(2.72,3.09,h)))
   const ear = fade(2.84,2.96,h)*fade(.14,.21,a)*fade(1.66,1.78,z)
   const lining = ear*white*bell(h-3.015,.117)
-
   // The white cuffs end higher on the hind legs. Shade the backs of the hocks.
   const fore = fade(-.4,.4,z)
   const sock = white*fade(.015,.18,h)*fade(1.04-.18*fore,.63-.15*fore,h)
   const leading = fade(-.12,.12,z+1.04-2.1*fore)
-  const light = 1+silver+mask-.36*ear*dark+sock*(.31*leading-.12)+.13*white
-  tint.r *= light*(1.025-.067*dark+.08*lining)
-  tint.g *= light*(1-.15*lining)
-  tint.b *= light*(1.14+.14*dark-.24*lining-.07*sock)
+  const light = 1+silver-.36*ear*dark+sock*(.31*leading-.12)+.13*white
+  const bib = fade(1.02,1.63,z+.16*(2-h))*fade(2.54,2.26,h)*fade(.48,.16,a)
+  const snow = Math.max(bib,plume*fade(2.55,2.96,h),.86*white)
+  const pale = snow+(1-snow)*(.48*flank+.32*ruff)
+  const steel = fade(1.45,2.14,h)*fade(1.76,1.26,z)*dark
+  const value = light*(1-.52*steel)*(1+.63*pale)
+  tint.r = tint.r*value*(1.025-.067*dark+.08*lining)+.12*pale
+  tint.g = tint.g*value*(1-.15*lining)+.128*pale
+  tint.b = tint.b*value*(1.14+.14*dark-.24*lining-.07*sock)+.14*pale
+
+  // Taper the cap between arched brows and sweep the eye rims toward the temples.
+  const face = .87*fade(1.54,1.83,z)*fade(2.23,2.42,h)*fade(2.93,2.83,h)
+  if (!face) return
+  const u = .5*(a+2.17-z), v = h-2.683-.12*(u-.205)
+  const radius = Math.hypot((u-.205)/.065,v/.046)
+  // The white mask meets a much finer margin under the eye. Carry the
+  // darker pigment across the upper lid into the outer corner only.
+  const rim = (.83*bell(radius,1.54)+.25*bell(radius-1,.43))*(.51+.49*fade(-.061,.012,v))
+  const temple = bell(u-.32,.108)*bell(v-.024,.057)
+  const brow = fade(2.79,2.59,h-.121*bell(u-.186,.112))
+  const bar = bell(a,.036+.084*fade(2.64,2.88,h))*fade(2.59,2.74,h)*fade(2.29,2.08,z)
+  const cheek = fade(1.67,1.96,z+.05*bell(h-2.47,.12))
+  const mask = brow*cheek*(1-bar)*(1-rim)*(1-.84*temple)
+  tint.r += face*(.026+.662*mask-tint.r)
+  tint.g += face*(.029+.66*mask-tint.g)
+  tint.b += face*(.038+.641*mask-tint.b)
 }
 
 export function motion(out, time, walk, phase, fast) {

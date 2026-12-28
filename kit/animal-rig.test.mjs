@@ -26,10 +26,12 @@ for (const id of ['dog-pug', 'cow-spotted', 'sheep', 'llama', 'pig', 'zebra']) t
   const blink = face.geometry.morphAttributes.position[0]
   const { position, color, faceRoughness } = face.geometry.attributes
   assert.equal(faceRoughness.count, position.count)
+  assert.equal(face.geometry.attributes.irisUV.count,position.count)
   assert.ok(faceRoughness.array.every(v => v >= .15 && v <= .7))
   const shader = { ...T.ShaderLib.standard, uniforms:{} }
   face.material.onBeforeCompile(shader)
   assert.match(shader.fragmentShader, /float roughnessFactor = vFaceRough/)
+  assert.match(shader.fragmentShader, /length\(vEye.xy\/pupilAxes\)/)
   // Both catchlights collapse with their entire column of iris vertices.
   const glints = new Set()
   for (let j = 0; j < position.count; j++) if (color.getX(j) > .99) {
@@ -84,7 +86,15 @@ for (const id of ['dog-pug', 'cow-spotted', 'sheep', 'llama', 'pig', 'zebra']) t
     assert.ok(shader.fragmentShader.includes('float hollow') && shader.uniforms.jawFit.value.w > 0)
     assert.match(shader.fragmentShader, /kitCoatMask = smoothstep\(\.8, 1\.24, socketDist\)/)
     if (['llama','cow-spotted','zebra','sheep'].includes(id)) assert.match(shader.fragmentShader,/kitCoatMask \*= 1\. - hoof/)
+    if (id==='sheep') assert.match(shader.fragmentShader,/wall\*cleft/)
     const p = m.geometry.attributes.position
+    if (['sheep','zebra','cow-spotted','llama'].includes(id) && ['White',id==='llama' ? 'Brown' : 'Black'].includes(m.material.name)) {
+      const edge = m.geometry.attributes.markingEdge
+      assert.equal(edge.count,p.count)
+      assert.ok(edge.array.some(v=>!v) && edge.array.some(v=>Math.abs(v)>.15))
+      assert.ok(edge.array.every(v=>m.material.name==='White' ? v>=0 : v<=0))
+      assert.match(shader.fragmentShader,/vMarkingEdge/)
+    }
     const { color, skinWeight, skinIndex } = m.geometry.attributes
     assert.ok(m.material.vertexColors && color.count === p.count && color.array.every(Number.isFinite))
     for (let j = 0; j < p.count; j++) {

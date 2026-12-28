@@ -72,7 +72,7 @@ On a studio set without any trees or plants, `foliage: false` on the film skips 
 | `it.play('Eating')` | Named clip on an imported model, after `await S.ready()`. See its available clips with `kit views`. Walking follows forward movement until a clip takes over. |
 | `it.do = 'sit'` | Procedural animals only. Check which animals can stand, sit, lie or fly in the [motion inventory](../../../world/src/meshes/animals/README.md). Imported animals use clips or a walking rig. |
 | `S.watch(it, { d, s, y }, weight)` | Aim a procedural animal's head and neck at a point without changing the path. Pass the current position every frame for a moving target. `y` is world height in metres. The aim uses estimated eye height and limits the turn. Use a weight from 0 to 1 (default 1), or `S.watch(it, null)` to release. |
-| `S.put('sheep', 0, 0, { idleSeed: .32 })` | Give a runtime-rigged animal a repeatable phase for blinking, breathing and head movements. Use the same value across cuts and different values for different animals. Range: 0 inclusive to 1 exclusive. Defaults to placement order within the species. |
+| `S.put('sheep', 0, 0, { idleSeed: .32 })` | Give an imported animal a repeatable phase for blinking and secondary movements. Use the same value across cuts and different values for different animals. Range: 0 inclusive to 1 exclusive. Defaults to placement order within the species. |
 | `S.paint(it, look)` | New surface, see the skill 3d-retexture |
 | `S.hold(a, it, { up, out, side, tilt, turn })` | Into the right hand; `S.clipboard(a)` is ready made |
 | `S.mesh([[w, h, d, x, y, z, colour], ...])` | A prop out of boxes, when nothing fits |

@@ -18,6 +18,12 @@ describe('portrait compatibility', () => {
     const centre = (row: number) => head.at + head.cols * head.vs.findIndex(v => Math.abs(v*(HEAD_ROWS-1)-row) < 1e-5) + (head.cols-1)/2
     expect(uv[centre(EYE_ROW)*2+1]).toBeCloseTo(b.eye[1], 3)
     expect(position[centre(MOUTH_ROW)*3+1]).toBeCloseTo(b.face[5], 5)
+    // Skinning may blend into the neck below the chin. Every vertex of
+    // the dental projection has to follow just the head through a turn.
+    for (let r = -1; r <= 1; r += .5) {
+      const seam = centre(MOUTH_ROW+r)
+      for (let i=seam-12; i<=seam+12; i++) expect(weight[4*i+1]).toBe(1)
+    }
     // Sample the front of the throat at the actual height of the exposed
     // collar. Check shading across the two charts and movement during speech.
     const torso = partOf('torso'), rim = torso.at + 2 * torso.cols + (torso.cols - 1) / 2
