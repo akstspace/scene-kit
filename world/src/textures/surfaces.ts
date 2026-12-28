@@ -11,6 +11,8 @@ export const SURFACES = [
   'brick-red', 'brick-dark', 'brick-buff', 'stucco', 'plaster-worn', 'limestone', 'concrete',
   'tiles-clay', 'slate', 'roof-flat', 'quay', 'bark', 'wood', 'metal-painted', 'rust',
   'meadow', 'forest-floor', 'sand', 'ballast', 'court', 'concrete-road',
+  'station-stone', 'station-concrete', 'tunnel-lining', 'tactile-yellow', 'galvanized-steel',
+  'dark-steel', 'train-shell', 'train-seat', 'train-floor', 'concrete-sleeper',
 ] as const
 export type SurfaceName = (typeof SURFACES)[number]
 /** Layers a place may fill with its own walls, roofs and paving. */
@@ -25,6 +27,9 @@ const FEEL: Partial<Record<SurfaceName, [number, number]>> = {
   'brick-red': [1.5, 0.9], 'brick-dark': [1.4, 0.82], 'brick-buff': [1.3, 0.9], 'stucco': [1, 0.92], 'plaster-worn': [0.8, 0.93], 'limestone': [1, 0.85], 'concrete': [0.9, 0.88],
   'tiles-clay': [2, 0.8], 'slate': [1.5, 0.55], 'roof-flat': [1, 0.95], 'quay': [1.6, 0.8], 'bark': [2, 0.95], 'wood': [0.9, 0.62], 'metal-painted': [0.5, 0.5], 'rust': [1.2, 0.85],
   'meadow': [1.4, 0.95], 'forest-floor': [1.5, 0.93], 'sand': [0.9, 0.95], 'ballast': [2, 0.88], 'court': [0.3, 0.82], 'concrete-road': [0.8, 0.88],
+  'station-stone': [0.45, 0.55], 'station-concrete': [0.8, 0.86], 'tunnel-lining': [0.85, 0.9], 'tactile-yellow': [0.65, 0.68],
+  'galvanized-steel': [0.45, 0.45], 'dark-steel': [0.4, 0.48], 'train-shell': [0.35, 0.4], 'train-seat': [1, 0.86],
+  'train-floor': [0.7, 0.78], 'concrete-sleeper': [0.9, 0.9],
 }
 
 /** GLSL access: include SURF_GLSL and these uniforms in a patched material. */

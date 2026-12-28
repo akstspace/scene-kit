@@ -882,5 +882,55 @@
   "as": "cutout",
   "aspect": 1,
   "cover": 0.074
+ },
+ "station-stone": {
+  "as": "surface",
+  "m": [2.2, 2.2],
+  "mean": [0.2941, 0.2579, 0.207]
+ },
+ "station-concrete": {
+  "as": "surface",
+  "m": [2.4, 2.4],
+  "mean": [0.4474, 0.4142, 0.3589]
+ },
+ "tunnel-lining": {
+  "as": "surface",
+  "m": [4.4, 4.4],
+  "mean": [0.2323, 0.2317, 0.2194]
+ },
+ "tactile-yellow": {
+  "as": "surface",
+  "m": [0.72, 0.72],
+  "mean": [0.7672, 0.4102, 0.0177]
+ },
+ "galvanized-steel": {
+  "as": "surface",
+  "m": [1.3, 1.3],
+  "mean": [0.4432, 0.4888, 0.518]
+ },
+ "dark-steel": {
+  "as": "surface",
+  "m": [1.1, 1.1],
+  "mean": [0.0453, 0.0449, 0.0428]
+ },
+ "train-shell": {
+  "as": "surface",
+  "m": [1.8, 1.8],
+  "mean": [0.4745, 0.5024, 0.522]
+ },
+ "train-seat": {
+  "as": "surface",
+  "m": [0.95, 0.95],
+  "mean": [0.0127, 0.0323, 0.0483]
+ },
+ "train-floor": {
+  "as": "surface",
+  "m": [1.6, 1.6],
+  "mean": [0.0561, 0.057, 0.055]
+ },
+ "concrete-sleeper": {
+  "as": "surface",
+  "m": [1.7, 1.7],
+  "mean": [0.2256, 0.2108, 0.1794]
  }
 }

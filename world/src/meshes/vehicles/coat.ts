@@ -140,12 +140,14 @@ const LOOK = /* glsl */ `
     // Mostly light and dark: a tone relative to brown wood would turn green or grey paint blotchy.
     vec3 tone = surfTone(kp, fx); cb *= mix(vec3(dot(tone, vec3(.55, .4, .05))), tone, .35); kb = surfBump(kp, fx); slope = kb.xy; cRough += kb.w * .15;
   }
+  // Enamelled panels can carry a texture layer too; keep their lacquer and weather response.
+  if (paint && fx >= 0) lacquer = true;
   if (paint) {
     bool own = vSurf.w > -1.5;
     if (own) cb *= vPaint;
     // Greys, blues and dark tones are metallic paints; white and bright signal colours are solid ones.
     float hi = max(cb.r, max(cb.g, cb.b)), lo = min(cb.r, min(cb.g, cb.b)), sat = (hi - lo) / max(hi, 1e-3);
-    float met = (1. - smoothstep(.5, .7, hi)) * (1. - smoothstep(.7, .92, sat) * smoothstep(.12, .3, hi)) * (fx < 0 ? 1. : 0.);
+    float met = (1. - smoothstep(.5, .7, hi)) * (1. - smoothstep(.7, .92, sat) * smoothstep(.12, .3, hi));
     // The light traverses the pigment twice. Deepen bright dyes most in their
     // weak channels, before adding road dust and the colourless top reflection.
     vec3 dye = cb / max(hi, 1e-3);
@@ -156,7 +158,7 @@ const LOOK = /* glsl */ `
       // Fine flakes under the clear film and much shallower orange peel on
       // its surface. Mip-filter both in panel metres, including during pans.
       vec4 peel = texture2D(uNoise, kp * 5.5 + cSeed) - .5;
-      slope = vec2(peel.a, grit.a - .5) * (.21 * met);
+      slope += vec2(peel.a, grit.a - .5) * (.21 * met);
       cb *= 1. + peel.a * .27 * met;
       cCoat = 1.; cCoatR = (own ? .14 : .197) - .042 * coatDay;
       wavy = peel.rg * .012 + (grit.gb - .5) * (.025 * coatDay);

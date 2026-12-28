@@ -462,6 +462,8 @@ export class World {
         c.mouth=new THREE.Group()
         c.mouth.position.set(c.x,0,c.z)
         this.solidMesh(mesh.walls,mat.metroConcrete,Order.Solid,c.mouth)
+        const mouthTies=this.solidMesh(mesh.sleepers,mat.metroSleeper,Order.Solid,c.mouth)
+        if(mouthTies)mouthTies.receiveShadow=true
         c.mouth.userData.drips=mesh.drips.map(p=>({...p,x:p.x+c.x,z:p.z+c.z}))
         this.mouths.add(c.mouth)
       }
@@ -476,6 +478,8 @@ export class World {
         c.tunnel.position.set(c.x,0,c.z)
         const tube=this.solidMesh(mesh.walls,mat.metroTunnelConcrete,Order.Solid,c.tunnel)
         if(tube)tube.receiveShadow=true
+        const ties=this.solidMesh(mesh.sleepers,mat.metroSleeper,Order.Solid,c.tunnel)
+        if(ties)ties.receiveShadow=true
         this.solidMesh(mesh.fixtures,this.tunnelLight,Order.Solid,c.tunnel)
         if(mesh.signs.length)c.tunnel.add(signMesh(mesh.signs))
         c.tunnel.userData.lamps=mesh.lamps.map(p=>new THREE.Vector3(c.x+p.x,p.y,c.z+p.z))
@@ -559,6 +563,8 @@ export class World {
     this.kerbs(d.kerbs, g)
     const viaduct=this.solidMesh(d.viaduct,mat.metroConcrete,Order.Solid,g)
     if(viaduct)viaduct.castShadow=viaduct.receiveShadow=true
+    const sleepers=this.solidMesh(d.sleepers,mat.metroSleeper,Order.Solid,g)
+    if(sleepers)sleepers.castShadow=sleepers.receiveShadow=true
     if(d.rails.length || d.stations.length) this.railChunks.set(c.id,{x:c.x,z:c.z,lines:d.rails,sites:d.stations})
     // Covers lie under the road paint, above the asphalt.
     for (const level of ['flat', 'low'] as const) {

@@ -49,6 +49,7 @@ export interface ChunkData {
   stations: MetroStation[]
   viaduct: Solid
   cutting: Flat
+  sleepers: Solid
   buildings: Facades
   small: SmallWork[]
   /** Outer walls that stand on the ground, see sight.ts */ walls: Float32Array

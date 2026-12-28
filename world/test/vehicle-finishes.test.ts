@@ -46,6 +46,14 @@ it.each([false, true])('keeps rain on lacquer separate from glass, trim and shut
   expect(fragment).toContain('gl_FragColor.a = 1. - through * (1. - cAlpha);')
 })
 
+it('keeps lacquer, metallic response and surface relief on textured enamel panels', () => {
+  const { fragmentShader: fragment } = finishShader(coat)
+  expect(fragment).toContain('bool lacquer = paint && fx < 0;')
+  expect(fragment).toContain('if (paint && fx >= 0) lacquer = true;')
+  expect(fragment).toContain('slope += vec2(peel.a, grit.a - .5) * (.21 * met);')
+  expect(fragment).not.toContain('* (fx < 0 ? 1. : 0.);')
+})
+
 it('filters the existing cube with ray derivatives taken before the local probe branch', () => {
   const { fragmentShader: fragment } = finishShader(coat, true, 16)
   const rays = fragment.indexOf('dFdx(panelRay)')

@@ -176,7 +176,7 @@ function pier(s:SolidBuilder, cells:Raster, x:number,z:number, ux:number,uz:numb
 export function railWorks(source: Source[], metres: (p:number[])=>number[], size:number, road:FlatBuilder,
   marks:FlatBuilder, lowMarks:FlatBuilder, hollow:{has(x:number,z:number):boolean}, cells:Raster,
   clear:(x:number,z:number)=>boolean, stations:MetroStation[]=[]) {
-  const rails:RailLine[]=[], deck=new SolidBuilder(), cut=new FlatBuilder()
+  const rails:RailLine[]=[], deck=new SolidBuilder(), cut=new FlatBuilder(), sleepers=new SolidBuilder()
   const profile=profiles(source)
   type Span = {ax:number;az:number;bx:number;bz:number;line:RailLine}
   const spans=new SegGrid<Span>()
@@ -212,7 +212,7 @@ export function railWorks(source: Source[], metres: (p:number[])=>number[], size
     if(level==='tunnel') continue // Interior geometry is built only near a tunnel camera.
     let dist=line.start
     for(let i=0;i+5<p.length;i+=3) {
-      const {at,band,beam,length,ux,uz}=section(deck,p,i)
+      const {at,band,beam,length,ux,uz}=section(deck,p,i), tie=section(sleepers,p,i)
       const every=(pitch:number,fn:(t:number)=>void)=>{
         for(let t=(Math.ceil(dist/pitch-.5)+.5)*pitch-dist;t<length;t+=pitch) fn(t)
       }
@@ -289,7 +289,7 @@ export function railWorks(source: Source[], metres: (p:number[])=>number[], size
             else band(1.94,-.63,1.58,-1.78,concrete,-.1,length+.1)
           }
           band(1.59,-1.78,-1.59,-1.78,concrete,-.1,length+.1)
-          every(.76,t=>beam(0,2.38,-.16,-.075,rgb(0x757373),t-.1,t+.1))
+          every(.76,t=>tie.beam(0,2.38,-.16,-.075,rgb(0x757373),t-.1,t+.1))
           every(3.2,t=>{for(const sign of [-1,1])beam(sign*2.18,.023,-.54,-.22,dark,t-.012,t+.012)})
         }
         if (y>5) every(24,t=>{
@@ -318,13 +318,13 @@ export function railWorks(source: Source[], metres: (p:number[])=>number[], size
       dist+=length
     }
   }
-  return {rails,viaduct:deck.solid(),cutting:cut.done()}
+  return {rails,viaduct:deck.solid(),cutting:cut.done(),sleepers:sleepers.solid()}
 }
 
 /** Segment rings, ledge, insulated fasteners and raceways. Only the inside
  * face of the tube is rendered; an underground track never draws on a street. */
 export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOnly=false) {
-  const walls=new SolidBuilder(), fixtures=new SolidBuilder()
+  const walls=new SolidBuilder(), fixtures=new SolidBuilder(), sleepers=new SolidBuilder()
   const lamps:{x:number;y:number;z:number}[]=[]
   const drips:{x:number;y:number;z:number;fall:number}[]=[]
   const signs:Sign[]=[]
@@ -335,7 +335,7 @@ export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOn
     const p=line.points
     let distance=line.start
     for(let i=0;i+5<p.length;i+=3) {
-      const s=section(walls,p,i), lit=section(fixtures,p,i)
+      const s=section(walls,p,i), lit=section(fixtures,p,i), tie=section(sleepers,p,i)
       const base=(p[i+1]+p[i+4])*.5
       if(base>BORE || (mouthOnly && (line.level!=='ramp' || base<BORE-2.6))) {distance+=s.length;continue}
       if(line.level==='ramp' && base> -7.3) {
@@ -422,7 +422,7 @@ export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOn
         const sleeperIndex=Math.round((distance+t)/.76)
         const wear=.68+.10*((Math.imul(sleeperIndex,1103515245)>>>16)&255)/255
         const sleeper=concrete.map(c=>c*wear) as RGB
-        s.beam(0,2.24,-.24,-.09,sleeper,t-.108,t+.108)
+        tie.beam(0,2.24,-.24,-.09,sleeper,t-.108,t+.108)
         for(const sign of [-1,1]) {
           s.beam(sign*.72,.29,-.09,-.064,dark,t-.09,t+.09)
           for(const w of [-.092,.092]) {
@@ -460,5 +460,5 @@ export function tunnelWorks(lines: RailLine[], stations: MetroStation[], mouthOn
       distance+=s.length
     }
   }
-  return {walls:walls.solid(),fixtures:fixtures.solid(),lamps,drips,signs}
+  return {walls:walls.solid(),fixtures:fixtures.solid(),sleepers:sleepers.solid(),lamps,drips,signs}
 }

@@ -578,23 +578,45 @@ export function setTransitProfile(country: string, region = '') {
 }
 
 /** Poured concrete and stone on railway works. World-locked grain stays
- * continuous at streamed joins; the station variant also masks roof coverage. */
-function railConcrete(station: boolean, tunnel = false) {
+ * continuous at streamed joins; the station variant also masks roof coverage.
+ * Station structure parts carry their generated surface layer in `surf.x`;
+ * sleepers and tunnel lining take their own world-locked concrete scans. */
+function railConcrete(station: boolean, tunnel = false, sleeper = false) {
   const surface = station ? 'platform' : tunnel ? 'tunnel' : 'concrete'
-  return patch(new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74 }), station?'metro-platform':tunnel?'metro-tunnel-concrete':'metro-concrete', s => {
+  const key = station ? 'metro-platform' : tunnel ? 'metro-tunnel-concrete' : sleeper ? 'metro-sleeper' : 'metro-concrete'
+  const vertLocal = station ? 'varying vec3 vPlatform; flat varying float vGrainLayer; attribute vec4 surf;' : ''
+  const fragLocal = station ? 'varying vec3 vPlatform; flat varying float vGrainLayer;' : ''
+  const layers = station ? `int grainLayer=int(floor(vGrainLayer+.5));
+      int chosen=grainLayer==${layer('station-stone')}?${layer('station-stone')}:grainLayer==${layer('tactile-yellow')}?${layer('tactile-yellow')}:grainLayer==${layer('galvanized-steel')}?${layer('galvanized-steel')}:grainLayer==${layer('dark-steel')}?${layer('dark-steel')}:${layer('station-concrete')};
+      faceUV = xy;
+      mineral=surfBump(faceUV,chosen);
+      tone=surfTone(faceUV,chosen);
+      float strength=chosen==${layer('station-stone')}?.78:chosen==${layer('tactile-yellow')}?.74:chosen==${layer('galvanized-steel')}?.62:chosen==${layer('dark-steel')}?.58:.66;
+      float relief=chosen==${layer('station-stone')}?.22:chosen==${layer('tactile-yellow')}?.34:chosen==${layer('galvanized-steel')}?.28:chosen==${layer('dark-steel')}?.26:.44;`
+    : tunnel ? `faceUV = xy;
+      mineral=surfBump(faceUV,${layer('tunnel-lining')});
+      tone=surfTone(faceUV,${layer('tunnel-lining')});
+      float strength=.55, relief=.46;`
+    : sleeper ? `faceUV = xy;
+      mineral=surfBump(faceUV,${layer('concrete-sleeper')});
+      tone=surfTone(faceUV,${layer('concrete-sleeper')});
+      float strength=.74, relief=.46;`
+    : `faceUV = xy * .39;
+      mineral=surfBump(faceUV,${layer('concrete')});
+      tone=surfTone(faceUV,${layer('concrete')});
+      float strength=.39, relief=.32;`
+  return patch(new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.74 }), key, s => {
   Object.assign(s.uniforms, surf, transitFor(surface))
-  const local=station ? 'varying vec3 vPlatform;' : ''
-  s.vertexShader=s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local}`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRailWorld=(modelMatrix*vec4(position,1.)).xyz; ${station?'vPlatform=position;':''}`)
-  s.fragmentShader=s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${local} uniform sampler2D uNoise; uniform float uWetness, uRain;
+  s.vertexShader=s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${vertLocal}`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>\nvRailWorld=(modelMatrix*vec4(position,1.)).xyz; ${station?'vPlatform=position; vGrainLayer=surf.x;':''}`)
+  s.fragmentShader=s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vRailWorld; ${fragLocal} uniform sampler2D uNoise; uniform float uWetness, uRain;
     uniform sampler2D uTRCol, uTRRelief, uTRMasks; uniform vec2 uTRRepeat; uniform float uTROn;
     ${SURF_GLSL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 xy=vRailWorld.xz+vRailWorld.y*vec2(.34,.72);
       vec4 grain=texture2D(uNoise,xy*1.6);
-      vec2 faceUV = xy * .39;
-      vec4 mineral=surfBump(faceUV,${layer('concrete')});
-      vec3 tone=surfTone(faceUV,${layer('concrete')});
+      vec2 faceUV; vec4 mineral; vec3 tone;
+      ${layers}
        float streak=texture2D(uNoise,vRailWorld.xz*.49+vRailWorld.y*vec2(.07,.035)).a;
        float wash=texture2D(uNoise,xy*.065).r;
        float exposed=${station?'mix(.16,1.,max(smoothstep(29.,31.3,abs(vPlatform.z)),smoothstep(4.62,4.92,vPlatform.y)))':tunnel?'.12':'1.'};
@@ -604,19 +626,40 @@ function railConcrete(station: boolean, tunnel = false) {
       vec4 tmsk=texture2D(uTRMasks,tuv);
       float transitWet=clamp(wet*(.3+.7*tmsk.g)+wet*.35*tmsk.b,0.,1.);
       diffuseColor.rgb *= (.77+.41*wash+.20*(grain.a-.5)) * (1.-.22*smoothstep(.53,.79,streak));
-      diffuseColor.rgb *= mix(vec3(1.),tone,.39) * (1.-wet*(.12+.20*wash));
+      diffuseColor.rgb *= mix(vec3(1.),tone,strength) * (1.-wet*(.12+.20*wash));
       if(uTROn>.5){
         vec3 talb=texture2D(uTRCol,tuv).rgb;
         diffuseColor.rgb *= mix(vec3(1.),talb*2.4,.5) * (1.-.3*transitWet);
       }`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor=mix(.66+.24*mineral.w,.32+.33*wash,wet);\nroughnessFactor=mix(roughnessFactor,mix(trel.a,.22,transitWet),uTROn*.7);')
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*(.32-.21*wet)${tunnel?'':'+.012*exposed*uRain*(grain.rg-.5)'});\nnormal=surfBend(normal,-vViewPosition,tuv,(trel.rg-.5)*(1.5*uTROn));`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\nnormal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*relief*(1.-.72*wet)${tunnel?'':'+.012*exposed*uRain*(grain.rg-.5)'});\nnormal=surfBend(normal,-vViewPosition,tuv,(trel.rg-.5)*(1.5*uTROn));`)
   })
 }
 export const metroConcrete = railConcrete(false)
 export const metroPlatform = railConcrete(true)
 // A bore can retain dampness, but outdoor rain does not strike its lining.
 export const metroTunnelConcrete = railConcrete(false, true)
+// Cast concrete ties share the outdoor profile bake, with their own scan.
+export const metroSleeper = railConcrete(false, false, true)
+
+/** Painted and galvanised station fixtures use the generated steel layers in
+ * station-local metres, so brackets, rails and nosing lines stay continuous. */
+export const metroFixtures = patch(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .47, roughness: .48 }), 'metro-fixtures', s => {
+  Object.assign(s.uniforms, surf)
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec4 surf; varying vec4 vSurf; varying vec3 vFixWorld;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf; vFixWorld = position;')
+  s.fragmentShader = s.fragmentShader
+    .replace('#include <common>', `#include <common>\n${SURF_GLSL}\nvarying vec4 vSurf; varying vec3 vFixWorld;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 fixP = vFixWorld.xz + vFixWorld.y * vec2(.34, .72);
+      int fixLayer = int(floor(vSurf.x + .5));
+      if (fixLayer < 0) fixLayer = ${layer('metal-painted')};
+      vec3 fixTone = surfTone(fixP, fixLayer); vec4 fixBump = surfBump(fixP, fixLayer);
+      diffuseColor.rgb *= mix(vec3(1.), fixTone, .72);`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + fixBump.w * .16, .08, 1.);')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = surfBend(normal, -vViewPosition, fixP, fixBump.xy * .34);')
+})
 
 /** Open cuttings are the last painter-style layer before the depth sheet. */
 export const railCut = new THREE.MeshBasicMaterial({ color:0x303133, side:THREE.DoubleSide, depthTest:false, depthWrite:false,

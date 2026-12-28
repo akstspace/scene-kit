@@ -4,12 +4,13 @@ export const METRO_LENGTH = 17.8
 export const METRO_DOORS = [-4.65, 0, 4.65]
 export const METRO_WIDTH = 2.94
 
-const shell: Look = { color:0xbfc4c7, metal:.58, rough:.37, enamel:true }
-const roof: Look = { color:0x727c83, metal:.34, rough:.57 }
+const shell: Look = { color:0xbfc4c7, metal:.58, rough:.37, enamel:true, surf:'train-shell' }
+const roof: Look = { color:0x727c83, metal:.34, rough:.57, surf:'galvanized-steel' }
 const frame: Look = { color:0x151b20, metal:.12, rough:.61 }
 const seal: Look = { color:0x191c1e, rough:.82 }
 const cabin: Look = { color:0x7e7a72, rough:.62, glow:.05 }
-const seat: Look = { color:0x29413f, rough:.63, glow:.035 }
+const seat: Look = { color:0x29413f, rough:.63, glow:.035, surf:'train-seat' }
+const floor: Look = { color:0x393937, rough:.7, surf:'train-floor' }
 const pole: Look = { color:0xc8b070, metal:.45, rough:.29, glow:.08 }
 const glass: Look = { fx:'glass', color:0x1d3036, rough:.12, metal:.08 }
 const tube: Look = { color:0xffe6bf, rough:.4, glow:1.55 }
@@ -94,7 +95,7 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
     f.rod([1.12,.49,-4.25],[1.12,.49,4.05],.021,roof,7)
   })
   k.box(2.90,.17,half-nose,.052,shell,0,.936,(half+nose)/2)
-  k.box(2.64,.18,half-nose,.036,cabin,0,1.022,(half+nose)/2)
+  k.box(2.64,.18,half-nose,.036,floor,0,1.022,(half+nose)/2)
   k.box(2.90,.39,half-nose,.17,shell,0,3.47,(half+nose)/2)
   k.box(2.69,.06,half-nose-.14,.027,cabin,0,3.25,(half+nose)/2)
   k.box(1.82,.31,half-nose-.15,.055,frame,0,.66,(half+nose)/2)
