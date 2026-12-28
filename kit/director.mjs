@@ -11,6 +11,7 @@ import { route } from './route.mjs'
 import { playPreset } from './presets.mjs'
 import { prepareStreet, clearOpening } from './continuity.mjs'
 import { Simulation } from './physics.mjs'
+import { cueHorn, listenTo, vehicleGain } from './vehicle-tracks.mjs'
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), lerp = (a, b, k) => a + (b - a) * k
 export const ease = (k) => { k = clamp(k); return k * k * (3 - 2 * k) }
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2))
@@ -140,6 +141,11 @@ export class Set {
   weatherAt(time = this.weatherTime ?? 0) {
     return resolveWeather(this.film, this.shot, this.weather, time)
   }
+  /** Follow an actor, a placed object or a world point. Omit to use the camera. */
+  listenTo(subject) { listenTo(this, subject) }
+  /** In a live frame, cue a horn or bell once per placement and key.
+   * Like S.sfx, at is in shot seconds and defaults to the current frame. */
+  horn(vehicle, options) { return cueHorn(this, vehicle, options) }
   /** One short sound per action. Called from frame or an impact callback.
    * A held condition may span many frames: give each occurrence its own key.
    * Use a contact's exact shot-relative time for sub-frame synchronisation. */
@@ -342,6 +348,8 @@ export class Set {
       this.waiting.push(this.propsReady)
     }
     const t = file || known.file ? new Model(this, known?.id ?? id, o) : known.kind === 'animal' ? new Animal(this, known.id, o) : new Thing(this, known.id, o)
+    if (o.vehicleSound !== undefined) t.vehicleSound = vehicleGain(o.vehicleSound)
+    if (o.driver !== undefined) t.driver = o.driver
     this.things.push(t); t.to(d, s, facing(o.turn, s, this.film.studio || ['vehicle', 'animal', 'boat'].includes(known?.kind)))
     if (known?.id.startsWith('lamp-')) {
       if (known.file) this.waiting.push(t.loaded.then(() => gt.attachBulb(t.group)))

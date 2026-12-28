@@ -67,7 +67,7 @@ On a studio set without any trees or plants, `foliage: false` on the film skips 
 
 | | |
 | --- | --- |
-| `S.put(id, d, s, { turn, scale, up, tall, soft, pick, shape, colour })` | Anything of `kit search`, or `'./model.glb'` next to the film. Things on a pavement face the street by themselves (`turn: 'road'`); vehicles, animals and everything in the studio face along `d`. Else `turn` in degrees to the right of the way the street runs: 0 along it, 90 right, 180 back, 270 left |
+| `S.put(id, d, s, { turn, scale, up, tall, soft, pick, shape, colour, vehicleSound })` | Anything of `kit search`, or `'./model.glb'` next to the film. Things on a pavement face the street by themselves (`turn: 'road'`); vehicles, animals and everything in the studio face along `d`. Else `turn` in degrees to the right of the way the street runs: 0 along it, 90 right, 180 back, 270 left |
 | `it.to(d, s, turn)` | Move it; without a turn it faces the way it goes. `it.show`, `it.up`, `it.scale` |
 | `it.play('Eating')` | Named clip on an imported model, after `await S.ready()`. See its available clips with `kit views`. Walking follows forward movement until a clip takes over. |
 | `it.do = 'sit'` | Procedural animals only. Check which animals can stand, sit, lie or fly in the [motion inventory](../../../world/src/meshes/animals/README.md). Imported animals use clips or a walking rig. |
@@ -77,6 +77,19 @@ On a studio set without any trees or plants, `foliage: false` on the film skips 
 | `S.hold(a, it, { up, out, side, tilt, turn })` | Into the right hand; `S.clipboard(a)` is ready made |
 | `S.mesh([[w, h, d, x, y, z, colour], ...])` | A prop out of boxes, when nothing fits |
 | `S.zone(colour, d, s)` | Returns `(radius, alpha, d, s) => {}` for a coloured patch on the ground |
+
+## Vehicle audio
+
+Set these options on the film or shot. Each shot overrides only the settings it supplies. See the [four-second pass](../../vehicle-audio/SKILL.md#try-a-four-second-pass) for a complete script.
+
+| Option | Effect |
+| --- | --- |
+| `vehicleSound` | Off by default. `true` or a gain from 0 to 1 enables stereo sound for vehicles and boats, including horns and bells. `false` or `0` mutes them all. |
+| `trafficHorns` | Automatic road horns only. Defaults to `true` when vehicle sound is on. Adjust the gain from 0 to 1. Use `false` or `0` to disable. Drivers can sound a warning when braking hard behind traffic or waiting in a queue, with cooldowns per driver and across the street. |
+
+- `S.put('sedan', 0, 0, {vehicleSound:.6})` scales that vehicle and its horn within the mix. Change it later with `car.vehicleSound = .3`. The default is 1. Use `false` or `0` for a silent placement.
+- `S.listenTo(actor)`, `S.listenTo(thing)` or `S.listenTo({x,y,z})` sets the position used for distance and Doppler shift. Use world metres, for example `{...S.at(d,s), y:1.6}`. Camera yaw sets stereo pan for every listener. `S.listenTo()` restores the camera position.
+- `S.horn(car, {at:1.2, key:'signal', gain:.6})` cues a horn or bell on a placed vehicle or boat even with `trafficHorns:false`. Call in `frame`. Time is in nonnegative shot seconds and defaults to the current frame. Gain is 0–1 (default 1). Each key (default `'horn'`) fires once per vehicle per shot. Rehearsal and duplicate calls return `false`.
 
 ## Lighting and reflections
 

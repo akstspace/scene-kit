@@ -35,6 +35,8 @@ coverage/
 *.mp3
 *.flac
 !kit/library/sfx/*.flac
+!kit/library/vehicle-audio/drive-*.flac
+!kit/library/vehicle-audio/horn-*.flac
 *.gpx
 *.kml
 *.geojson

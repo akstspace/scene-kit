@@ -11,6 +11,8 @@ For falling, collisions, breakable objects, dents, floating hulls or machinery, 
 
 For rain, wind, fog, snow, hail or sound triggered by an action, follow [Weather and action sounds](references/weather.md). Use `kit sfx <filter> --json` to choose short cues by ID. Start with a clear view of the location, then test the same camera in the chosen weather. Keep weather sound off for a silent master.
 
+For a passing car, a bicycle bell, traffic horns or a boat, follow [Vehicle audio](../vehicle-audio/SKILL.md). Set `vehicleSound:true` on the film or shot to enable it. Try a short stereo draft from the camera or use `S.listenTo` to follow an actor or prop.
+
 Keep every user film and its inputs in a dedicated private folder outside the public Scene Kit checkout. Asset, character and texture work can support the same film.
 
 A film is one script file. The kit builds the street from map data (or a studio), puts people and things in it, films every shot frame by frame and mixes voices, music and noises. `kit` is `scripts/kit` in the folder of this skill; run it from the folder where the film should be. `kit doctor` says what is missing (Node 22+, Playwright headless Chromium, ffmpeg and ffprobe).

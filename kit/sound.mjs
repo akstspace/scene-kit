@@ -125,8 +125,16 @@ const generators = {
   dun: () => { const o = tone(98, 1.4, (k) => (1 - k) ** 2); put(o, tone(147, 1.2, (k) => (1 - k) ** 2), 0.02, 0.6); put(o, tone(104, 1.3, (k) => (1 - k) ** 2), 0, 0.5); return o },
 }
 export const { NOISES, sfx, isLoop, listSfx } = openSfxLibrary(RATE, generators)
-export function writeWav(file, v) {
-  const b = Buffer.alloc(44 + v.length * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + v.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(v.length * 2, 40)
-  for (let i = 0; i < v.length; i++) b.writeInt16LE(Math.round(Math.max(-1, Math.min(1, Math.tanh(v[i]))) * 32000), 44 + i * 2)
+export function writeWav(file, left, right) {
+  if (right && right.length !== left.length) throw new RangeError('Stereo channels need the same length')
+  const channels = right ? 2 : 1, stride = channels * 2, size = left.length * stride
+  const b = Buffer.alloc(44 + size)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + size, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16)
+  b.writeUInt16LE(1, 20); b.writeUInt16LE(channels, 22); b.writeUInt32LE(RATE, 24); b.writeUInt32LE(RATE * stride, 28)
+  b.writeUInt16LE(stride, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(size, 40)
+  for (let i = 0; i < left.length; i++) {
+    b.writeInt16LE(Math.round(Math.tanh(left[i]) * 32000), 44 + i * stride)
+    if (right) b.writeInt16LE(Math.round(Math.tanh(right[i]) * 32000), 46 + i * stride)
+  }
   writeFileSync(file, b)
 }

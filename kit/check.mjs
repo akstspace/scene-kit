@@ -8,6 +8,7 @@ import { Set as Stage, Thing, facing } from './director.mjs'
 import { find, library, load, models, suggest } from './load.mjs'
 import { MOODS, RATE } from './sound.mjs'
 import { checkedSounds, weatherGain } from './sound-cues.mjs'
+import { listener, vehicleGain } from './vehicle-tracks.mjs'
 import { resolveWeather } from './weather.mjs'
 import { SERVICES, online, captionDuration, ttsLines } from './voice.mjs'
 import { clipRange, inspectRecording } from './recording.mjs'
@@ -43,6 +44,9 @@ export async function check(path) {
     if (q.physics !== undefined && typeof q.physics !== 'boolean') errors.push(`${q.id ?? 'film'}: physics must be boolean; configure the solver in setup with S.physics(options)`)
     for (const key of ['wind','wetness']) if (Object.hasOwn(q,key)) errors.push(`${q.id ?? 'film'}: use weather.${key}`)
     try { resolveWeather(q); weatherGain(q.weatherSound) } catch (e) { errors.push(`${q.id ?? 'film'}: ${e.message}`) }
+    for (const key of ['vehicleSound','trafficHorns']) {
+      try { vehicleGain(q[key], key) } catch (e) { errors.push(`${q.id ?? 'film'}: ${e.message}`) }
+    }
     if (q.lighting !== undefined && (!film.studio || !['studio', 'daylight'].includes(q.lighting))) errors.push(`${q.id ?? 'film'}: lighting needs a studio set and either 'studio' or 'daylight'`)
     try { effectsFor(q.effects); if (q.hour !== undefined) solarHour(q.hour) } catch (e) { errors.push(`${q.id ?? 'film'}: ${e.message}`) }
     if (q.exposure !== undefined && q.exposure !== 'auto' && !(Number.isFinite(q.exposure) && q.exposure > 0)) errors.push(`${q.id ?? 'film'}: exposure must be a positive gain or 'auto'`)
@@ -90,6 +94,8 @@ export async function check(path) {
       const e = find(id); if (/^\.|\.gl(b|tf)$/.test(id) ? !near(id) : !e || e.kind === 'material') once(errors, `${s.id}: there is no "${id}".${suggest(models(), id)}`)
       if (film.studio && film.foliage === false && ['tree','plant'].includes(e?.kind)) once(errors, `${s.id}: remove foliage:false to use ${id}`)
       const t = Object.assign(Object.create(Thing.prototype), { set: S, id: e?.id ?? id, scale: o.scale ?? 1, up: o.up ?? 0, show: true, heading: 0, x: 0, z: 0, v: 0, ground: 0, size: (e?.size ?? [1, 1, 1]).map((v) => v * (o.scale ?? 1)), group: dummy(), loaded: Promise.resolve(), moves: e?.moves || e?.kind === 'animal', play: () => t, do: 'stand', beast: e?.kind === 'animal' && !e.file }); S.things.push(t)
+      if (o.vehicleSound !== undefined) t.vehicleSound = vehicleGain(o.vehicleSound)
+      if (o.driver !== undefined) t.driver = o.driver
       if (o.physics === false) t.physics = false
       else if (o.physics !== undefined) S.body(t, o.physics === true ? {} : o.physics)
       return t.to(d, q, facing(o.turn, q, film.studio || ['vehicle', 'animal', 'boat'].includes(e?.kind)))
@@ -133,6 +139,7 @@ export async function check(path) {
         if (S.focus !== undefined && !(Number.isFinite(S.focus) && S.focus > 0)) throw new Error(`focus must be a positive distance in metres (${at(t)})`)
         if ([c.x, c.y, c.z, c.tx, c.ty, c.tz, c.fov].some((v) => !Number.isFinite(v))) throw new Error(`the camera is nowhere (${at(t)}); a number is missing`)
         for (const q of S.things) {
+          if (q.vehicleSound !== undefined) vehicleGain(q.vehicleSound)
           q.step(1 / 12)
           const model = S.library.get(q.id)
           if (model?.file && model.kind === 'animal' && q.do !== 'stand') once(errors, `${s.id}: ${q.id} is an imported model. Remove .do = '${q.do}'; movement controls walking, and play(name) needs an available clip.`)
@@ -145,6 +152,7 @@ export async function check(path) {
           if (t >= 0 && a.show && Math.hypot(a.x - c.x, a.z - c.z) < 0.45 && c.y < 2.1) once(warnings, `${s.id}: the camera is inside ${a.name} at ${t.toFixed(1)} s`)
         }
         if (t < 0) continue
+        if (S.audioListener !== undefined) listener(S)
         for (const q of S.things) if (q.file === undefined && q.v > 0.4 && find(q.id)?.kind === 'animal' && !q.moves) once(warnings, `${s.id}: ${q.id} has no walk and will slide; animals that walk: kit search animal --moves`)
         if (c.y < 0.12) once(warnings, `${s.id}: the camera is in the ground at ${t.toFixed(1)} s`); if (c.fov < 5 || c.fov > 90) once(warnings, `${s.id}: a lens of ${c.fov.toFixed(0)} degrees at ${t.toFixed(1)} s; 13 to 50 is usual`)
         const f = Math.hypot(c.tx - c.x, c.ty - c.y, c.tz - c.z) || 1, F = [(c.tx - c.x) / f, (c.ty - c.y) / f, (c.tz - c.z) / f], g = Math.hypot(F[0], F[2]) || 1e-6, R = [-F[2] / g, 0, F[0] / g], half = Math.tan((c.fov * Math.PI) / 360)

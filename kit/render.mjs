@@ -10,6 +10,7 @@ import { mediaTool } from './programs.mjs'
 import { load } from './load.mjs'
 import { music, writeWav, RATE } from './sound.mjs'
 import { checkedSounds, mixSounds, mixWeather, weatherGain } from './sound-cues.mjs'
+import { vehicleSettings } from './vehicle-tracks.mjs'
 import { impactSound } from './impact-sound.mjs'
 import { articulation } from './articulation.mjs'
 import { clipRange, recording, inputOptions } from './recording.mjs'
@@ -60,6 +61,7 @@ for (const s of shots) {
   elapsed += s.long
   s.frames = Math.max(1, Math.round(elapsed * FPS) - frames)
   s.weatherGain = weatherGain(s.weatherSound ?? film.weatherSound)
+  s.vehicleAudio = vehicleSettings(film, s)
   if (!inspect && !flag('sheet')) s.sounds = checkedSounds(s.sfx?.({ cue:i => s.cues[i]?.at ?? 0, long:s.long }))
   frames += s.frames
 }
@@ -67,12 +69,18 @@ console.log(shots.map((s) => `${s.id} ${s.long.toFixed(1)} s`).join(', '), '| to
 
 const selected = inspect ? selectFrames(value('at'), shots[0].frames) : []
 const folder = inspect && mkdtempSync(join(OUT, `frames-${shots[0].id}${shape}-`))
+// Check the selected bank before spending time on a full take. Contact sheets
+// and silent frame inspections can still run on a machine without the bank.
+if (!inspect && !flag('sheet') && shots.some(s => s.vehicleAudio.gain)) {
+  const { vehicleBank } = await import('./vehicle-mix.mjs')
+  vehicleBank()
+}
 const stage = await serve(file)
 async function shoot(s) {
   const b = await launch()
   try {
     const p = await open(b, stage.url, { place: film.place ?? STUDIO, size: [W, H], map: MAP, month: film.month, name: s.id, film: true, studio: !!film.studio, foliage: film.foliage, cast: film.castSlots, range: film.range, quality: film.quality })
-    await p.evaluate(async ([id, fps, cues, long, settle, file, characters, inspect]) => {
+    await p.evaluate(async ([id, fps, cues, long, settle, file, characters, inspect, audio]) => {
       const { Set } = await import('/kit/director.mjs'), film = { ...(await import(`/film/${file}`)).default, characters }, shot = film.shots.find((q) => q.id === id), S = (window.S = new Set(film, fps, await (await fetch('/library/index.json')).json()))
       await S.start()
       S.cues = cues; S.long = long; S.cue = (i) => cues[i]?.at ?? 0; S.shot = shot
@@ -121,18 +129,21 @@ async function shoot(s) {
       if (!film.studio && shot.lockScene !== false) gt.lockScene()
       gt.resetExposure(shot.exposure ?? film.exposure)
       if (shot.weatherSound ?? film.weatherSound) window.conditions = []
+      const vehicles = audio?.gain && (await import('/kit/vehicle-tracks.mjs')).vehicleRecorder(S, audio.autoHorns)
+      if (vehicles) window.vehicleTake = vehicles.finish
       window.take = (i, draw = true) => {
         S.live = true
         const t = S.speechTime = i / fps
         const c = cues.find((q) => t >= q.at && t < q.at + q.long)
         S.weatherTime = start + t
         shot.frame(S, t, long > 0 ? Math.min(1, t / long) : 0); S.say(c?.text ?? ''); S.step(draw, start + t)
+        if (vehicles) vehicles.record(i, gt)
         if (window.conditions) {
           const { rain, snow, hail, wind, gusts } = S.resolvedWeather
           window.conditions.push({ rain, snow, hail, wind, gusts })
         }
       }
-    }, [s.id, FPS, s.cues.map(({ samples: _, ...c }) => c), s.long, film.studio ? 0.5 : 5, basename(file), film.characters, inspect])
+    }, [s.id, FPS, s.cues.map(({ samples: _, ...c }) => c), s.long, film.studio ? 0.5 : 5, basename(file), film.characters, inspect, flag('sheet') ? null : s.vehicleAudio])
     checkShaders(p)
     if (inspect) {
       // Meter the real opening frame and advance every tick in order. Even
@@ -174,6 +185,7 @@ async function shoot(s) {
     const actions = await p.evaluate(() => Array.from(window.S.actionSounds?.values() ?? []))
     s.actions = checkedSounds(actions)
     if (s.weatherGain) s.conditions = await p.evaluate(() => window.conditions)
+    if (s.vehicleAudio.gain && !flag('sheet')) s.vehicles = await p.evaluate(() => window.vehicleTake())
     if (inspect) s.physics = await p.evaluate(() => window.physicsTrace)
     console.log(`${s.id} done`)
   } finally { await b.close() }
@@ -185,7 +197,7 @@ try {
 if (inspect) {
   const shot = shots[0]
   const cues = shot.cues.map(({ at, long, by }) => ({ at, long, by }))
-  writeFileSync(join(folder, 'frames.json'), JSON.stringify({ shot: shot.id, fps: FPS, size: [W,H], frames: selected, cues, physics:shot.physics, ...(shot.impacts?.length && { impacts:shot.impacts }), ...(shot.actions.length && { actions:shot.actions }) }, null, 2))
+  writeFileSync(join(folder, 'frames.json'), JSON.stringify({ shot: shot.id, fps: FPS, size: [W,H], frames: selected, cues, physics:shot.physics, vehicles:shot.vehicles, ...(shot.impacts?.length && { impacts:shot.impacts }), ...(shot.actions.length && { actions:shot.actions }) }, null, 2))
   console.log(`${selected.length} frames in ${folder}`)
   process.exit()
 }
@@ -211,10 +223,25 @@ for (const s of shots) {
 }
 const m = film.music === false ? new Float32Array(n) : music(total, film.music ?? 'calm'); let g = 1
 for (let i = 0; i < n; i++) { g += (duck[i] - g) * 0.00018; mix[i] += m[i] * g * 0.5 * Math.min(1, i / RATE, (n - i) / RATE / 1.5) }
-writeWav(join(TMP, 'mix.wav'), mix)
+// Only vehicle takes need stereo or the vehicle library. Copy the completed
+// mono bed once, then add both channels in picture order, even with --jobs.
+let right
+if (shots.some(s => s.vehicles?.tracks.length)) {
+  const { mixVehicles } = await import('./vehicle-mix.mjs')
+  right = mix.slice()
+  let firstFrame = 0
+  for (const s of shots) {
+    if (s.vehicles?.tracks.length) mixVehicles(mix, right, firstFrame / FPS, FPS, s.frames, s.vehicles, s.vehicleAudio.gain, duck)
+    firstFrame += s.frames
+  }
+}
+writeWav(join(TMP, 'mix.wav'), mix, right)
 writeFileSync(join(TMP, 'list.txt'), shots.map((s) => `file '${s.id}.mp4'`).join('\n'))
 const out = join(OUT, `${film.name ?? 'film'}${shape}${only ? '-selection' : ''}${draft ? '-draft' : ''}.mp4`)
 // Match the exact picture duration. With reordered H.264 frames, -shortest
 // can end the AAC stream several packets early on the bundled encoder.
-sh('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(TMP, 'list.txt'), '-i', join(TMP, 'mix.wav'), '-c:v', 'copy', '-af', 'loudnorm=I=-15:TP=-1.5', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(total), '-movflags', '+faststart', out])
+// writeWav already soft-limits peaks. Leave fixed AAC headroom for stereo
+// so a quiet or distant solo vehicle stays quiet across separate renders.
+const filter = right ? 'volume=-1.5dB' : 'loudnorm=I=-15:TP=-1.5'
+sh('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(TMP, 'list.txt'), '-i', join(TMP, 'mix.wav'), '-c:v', 'copy', '-af', filter, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-t', String(total), '-movflags', '+faststart', out])
 console.log(out, `${long(out).toFixed(1)} s of film in ${((Date.now() - t0) / 1000).toFixed(0)} s`)

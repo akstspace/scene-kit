@@ -2,6 +2,10 @@
 
 **New speech defaults to off.** Keep captions readable without speech. Preserve existing audio when editing unless asked to change it. Treat music, effects and narration as separate choices. For a silent export, mute or omit all three and verify the result.
 
+## Traffic and boats
+
+[Vehicle audio](../../vehicle-audio/SKILL.md) is off by default. Try `vehicleSound:.4` on a dialogue shot and check the nearest pass against the quietest line. Set `trafficHorns:false` to suppress automatic horns while keeping timed `S.horn` cues. Check stereo direction across cuts, especially when the listener follows an actor or prop and the camera reverses angle. For silence, set `vehicleSound:0` and remove any shot overrides that turn it back on.
+
 ## Choose speech once per video
 
 For narration or dialogue, check `command -v edge-tts` and `command -v elevenlabs` locally (`Get-Command` on Windows, or `kit voices --json` in Scene Kit). Ask once across all skills working on the same video. Respect a choice already made, including silence. Omit the question for purely visual work.
