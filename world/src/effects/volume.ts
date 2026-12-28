@@ -1,9 +1,12 @@
+import { CAR_LIGHT } from './road'
+
 /** Quarter-resolution linear HDR scattering. Prepend render.ts's DEPTH helpers. */
 export const VOLUME = /* glsl */ `
   varying vec2 vUv;
   uniform mat4 uCameraWorld;
   uniform vec3 uSunDir, uSunCol, uSun;
-  uniform float uNight, uVolume, uFogDensity, uAspect;
+  uniform float uNight, uVolume, uFogDensity, uAspect, uRain;
+  ${CAR_LIGHT}
   uniform vec4 uBeamPos[4];
   uniform vec3 uBeamCol[4];
   uniform int uBeamCount;
@@ -77,13 +80,55 @@ export const VOLUME = /* glsl */ `
     float offset = closest - along;
     float q = (r2 + offset * offset) / range2;
     float falloff = max(0., 1. - q * q);
-    return visible * integral * falloff * falloff * .07957747 * uFogDensity
+    // The reflector on a street fixture throws most light downwards.
+    vec3 incoming = light - closest * ray;
+    float below = smoothstep(-.25,.84,incoming.y / radius);
+    float mist = uFogDensity + uRain * (.001 + .007 * below);
+    return visible * integral * falloff * falloff * .07957747 * mist
          * exp(-uFogDensity * (closest + sqrt(r2 + offset * offset)));
+  }
+
+  // Integrate along the view ray up to the first visible surface. Sampling
+  // equal angles about the light gives fine steps through the narrow throat
+  // and progressively longer ones as the inverse-square intensity falls off.
+  float shaft(int i, vec3 ray, float limit) {
+    vec3 origin = uCameraWorld[3].xyz - uCarPos[i].xyz;
+    vec3 axis = uCarDir[i].xyz;
+    float along = -dot(origin,ray), range = uCarPos[i].w;
+    vec3 radial = origin + along * ray;
+    float r2 = dot(radial,radial);
+    if (r2 >= range * range) return 0.;
+    float extent = sqrt(range * range - r2);
+    float lo = max(0.,along - extent), hi = min(limit,along + extent);
+    float rate = dot(axis,ray), start = dot(axis,origin);
+    if (rate < -.0001) hi = min(hi,-start/rate);
+    if (rate > .0001) lo = max(lo,-start/rate);
+    if (hi <= lo) return 0.;
+    float r = sqrt(r2 + .12);
+    float a = atan((lo-along)/r), b = atan((hi-along)/r);
+    float stepAngle = (b-a)/14., sum = 0.;
+    for (int j=0; j<14; ++j) {
+      float t = r * tan(a + (float(j)+.5)*stepAngle);
+      vec3 delta = radial + t * ray;
+      float d2 = r2 + t*t;
+      float flux = carLight(i,delta,d2);
+      if (flux > 0.) {
+        float mu = max(0.,-t * inversesqrt(d2+.001));
+        // The narrow lobe lights mist close to the axis. At grazing angles
+        // retain enough side scatter to resolve both shafts in profile.
+        float cosine = dot(delta,axis) * inversesqrt(d2+.0001);
+        float core = smoothstep(.925,.998,cosine);
+        float phase = (.13 + .20 * pow(mu,8.)) * (.048 + .952 * core*core);
+        float transmission = exp(-uFogDensity * (along+t + sqrt(d2)));
+        sum += flux * (d2+.12) * phase * transmission;
+      }
+    }
+    return sum * stepAngle / r * (uFogDensity + .007 * uRain);
   }
 
   void main() {
     gl_FragColor = vec4(0.);
-    if (uVolume <= 0. || uFogDensity <= 0.) return;
+    if (uVolume <= 0. || (uFogDensity <= 0. && uRain <= 0.)) return;
     vec3 p = viewAt(vUv);
     float distanceLimit = length(p);
     vec3 ray = mat3(uCameraWorld) * (p / distanceLimit);
@@ -92,6 +137,7 @@ export const VOLUME = /* glsl */ `
       if (i >= uBeamCount) break;
       light += uBeamCol[i] * pointScatter(ray, distanceLimit, uBeamPos[i]);
     }
-    gl_FragColor = vec4(light * uVolume, 1.);
+    for (int i = 0; i < uCarN; ++i) light += uCarCol[i] * shaft(i,ray,distanceLimit);
+    gl_FragColor = vec4(light * uVolume, distanceLimit);
   }
 `

@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { env } from '../world/materials'
 import { fx } from './controls'
 import { FOG } from './fog'
+import { CAR_LIGHT, roadAir, type Contact } from './road'
 
 interface Weather {
   rain: number; snow: number; hail: number
@@ -17,7 +18,7 @@ const BANDS = [
   [10, 54600, 10200, 3400],
   [23, 112000, 20800, 7600],
 ]
-const LIMIT = 16384, STRIDE = 10
+const LIMIT = 16384, SPRAY_LIMIT = 6144, STRIDE = 10
 const { smoothstep, clamp } = THREE.MathUtils
 
 function sample(key: number) {
@@ -40,8 +41,17 @@ const VERTEX = /* glsl */ `
   uniform vec3 uSunCol, uBeamCol[4];
   uniform vec4 uBeamPos[4];
   uniform int uBeamCount;
+${CAR_LIGHT}
 ${FOG}
   varying vec4 vProfile, vLight;
+
+  // Forward transmission through the body of a drop, with a weaker rim
+  // reflection when viewed from the source side. Large drops flash over a
+  // narrower angular range. Use the same light at both ends of a streak.
+  float phase(vec3 toward, vec3 ray, float grain) {
+    float mu = clamp(dot(toward,ray),-1.,1.);
+    return .135 + .21 * max(0.,-mu) + (1.05 + grain) * pow(max(0.,mu),4. + grain * 12.);
+  }
 
   void main() {
     vec3 ray = drop.xyz - cameraPosition;
@@ -54,7 +64,7 @@ ${FOG}
     vec2 across = vec2(along.y, -along.x);
     float kind = appearance.x;
     float pixel = -2. * head.z / (uHeight * projectionMatrix[1][1]);
-    float filterWidth = pixel * (kind < .5 ? .96 : 1.48);
+    float filterWidth = pixel * (kind < .5 ? .84 : kind > 2.5 ? .92 : 1.48);
     float blur = min(12., uLens.y * abs(1. + uLens.x / head.z)) * pixel;
     float sharp = length(vec2(drop.w, filterWidth));
     float radius = length(vec2(sharp, blur));
@@ -66,14 +76,30 @@ ${FOG}
     float halfSpan = .5 * span / radius;
     vProfile = vec4(position.x, position.y * (1. + halfSpan), halfSpan, kind);
 
-    float back = max(0., dot(normalize(ray), uSunDir));
-    vec3 light = mix(vec3(.57, .63, .69), vec3(.038, .054, .081), uNight) + .56 * uHorizon;
+    vec3 sight = normalize(ray);
+    float back = max(0., dot(sight, uSunDir));
+    vec3 light = mix(vec3(.57, .63, .69), vec3(.009, .013, .021), uNight) + .56 * uHorizon;
     light += uSunCol * (.18 + 1.3 * pow(back, 6.)) * (1. - uNight);
+    vec3 local = vec3(0.);
     for (int i = 0; i < uBeamCount; i++) {
       vec3 delta = uBeamPos[i].xyz - drop.xyz;
-      light += uBeamCol[i] * (.105 / (3. + dot(delta, delta)));
+      float r2 = dot(delta,delta), range = uBeamPos[i].w;
+      float q = r2 / (range*range), fade = max(0.,1. - q*q);
+      vec3 toward = delta * inversesqrt(.001+r2);
+      local += uBeamCol[i] * (phase(toward,sight,appearance.y) * fade * fade / (1.4+r2));
     }
-    light *= .76 + .56 * appearance.y;
+    for (int i = 0; i < uCarN; ++i) {
+      vec3 delta = drop.xyz - uCarPos[i].xyz;
+      float r2 = dot(delta,delta);
+      float power = carLight(i,delta,r2);
+      local += uCarCol[i] * power * phase(-delta*inversesqrt(.001+r2),sight,appearance.y);
+    }
+    // Let specular flashes roll off in HDR. Fine suspended mist scatters
+    // broadly, while individual ejected droplets catch a sharp highlight.
+    float gain = kind > 3.5 ? .68 : kind > 2.5 ? 2.2 : kind < .5 ? .95 : .31;
+    local *= gain * (.27 + 1.7 * appearance.y * appearance.y);
+    light += local / (1. + max(max(local.r,local.g),local.b) / 18.);
+    light *= .8 + .44 * appearance.y;
     vLight = vec4(applyFog(light, head), trail.w * spread * (kind < .5 ? sqrt(coverage) : coverage));
   }`
 
@@ -93,6 +119,8 @@ const FRAGMENT = /* glsl */ `
     } else if (vProfile.w < 1.5) {
       // A tumbling flake has a diffuse, slightly uneven silhouette.
       alpha = 1. - smoothstep(.04, .98, r2 + .18 * x * y / (1. + h));
+    } else if (vProfile.w > 2.5) {
+      alpha = exp2(-5.4 * r2) * (1. - .47 * t);
     } else {
       // Ice retains a compact bright core ahead of its short blur.
       float dy = y + h;
@@ -113,6 +141,7 @@ function batch() {
   const viewport = new THREE.Vector4(), height = { value: 1 }
   const material = new THREE.ShaderMaterial({
     uniforms: {
+      ...roadAir,
       uHeight: height, tDepth: { value:null }, uLens: { value:null }, uCameraWorld: { value:null },
       uBeamPos: { value:null }, uBeamCol: { value:null }, uBeamCount: { value:0 },
       uFogDensity: fx.uFogDensity, uFogHeight: fx.uFogHeight, uFogBase: fx.uFogBase,
@@ -169,10 +198,10 @@ export class Precipitation {
     return target.texture
   }
 
-  update(camera: THREE.PerspectiveCamera, time: number, state: Weather) {
+  update(camera: THREE.PerspectiveCamera, time: number, state: Weather, contacts: Contact[] = []) {
     if (this.disposed) return
     const { rain, snow, hail, wind, windDirection, gusts, seed, groundY } = state
-    if (!(rain > 0 || snow > 0 || hail > 0) || !Number.isFinite(time)) return this.hide()
+    if (!(rain > 0 || snow > 0 || hail > 0 || contacts.length) || !Number.isFinite(time)) return this.hide()
     if (!this.field) {
       this.field = batch()
       this.scene.add(this.field.mesh)
@@ -185,6 +214,41 @@ export class Precipitation {
     const [alongX,alongZ,eddyX,eddyZ] = state.drift ?? [travel*east,travel*south,travel*east*gusts,travel*south*gusts]
     const near = Math.max(.4, camera.near + .22, .17 * p[5])
     let count = 0
+    // Reserve room for falling precipitation even in dense, moving traffic.
+    // Stagger ballistic flights at the wheel, in vehicle-relative space.
+    // The wheel has advanced speed*age since release; the shutter blur uses
+    // the velocity in world space. A cut never has to warm up a particle pool.
+    for (const c of contacts) {
+      const speed = Math.min(24,c.speed), lift = Math.min(1.4,speed/10)
+      const distance = Math.hypot(c.x-eye[12],c.z-eye[14])
+      const n = Math.ceil(1170 * (1 - .74 * smoothstep(distance,4,17)) * c.water * (.54 + .46 * lift))
+      for (let i=0; i<n && count<SPRAY_LIMIT; i++) {
+        const id = Math.imul(i+1,0x85ebca77) ^ seed ^ c.seed
+        const mist = i%7 === 0, fine = sample(id+1), spread = sample(id+2)
+        // Keep the emission clock independent of speed. Varying the period
+        // as a car accelerates would scramble every droplet at late times.
+        const life = mist ? .29 + .27 * fine : .096 + .36 * fine * fine
+        const cycle = time/life + sample(id), epoch = Math.floor(cycle), t = cycle-epoch, age = life*t
+        const key = id ^ Math.imul(epoch,0x27d4eb2d)
+        const side = c.side || (spread < .5 ? 1 : -1)
+        const out = (.46 + 2.35 * spread * spread) * lift * side
+        const back = speed * (.65 + .57 * sample(key+3))
+        const along = -.055 - age * back, across = side*c.width*(.62 + sample(key+4)*.68) + out*age
+        const x = c.x + along*c.dx - across*c.dz, z = c.z + along*c.dz + across*c.dx
+        const y = c.y + .005 + (mist ? age * (.28 + fine * .61) * lift : 4.905 * age * (life-age) * lift)
+        const dx = x-eye[12], dy = y-eye[13], dz = z-eye[14], depth = -(dx*m[2]+dy*m[6]+dz*m[10])
+        if (depth < near || depth > 32 || Math.abs((dx*m[0]+dy*m[4]+dz*m[8])*p[0]-depth*p[8]) > depth+.4*p[0] ||
+            Math.abs((dx*m[1]+dy*m[5]+dz*m[9])*p[5]-depth*p[9]) > depth+.4*p[5]) continue
+        const grain = sample(key+5), radius = mist ? .068 + age*.67 : .0009 + .00165*grain
+        const opacity = c.water * (mist ? .065 : .91) * smoothstep(t,0,.06) * (1-smoothstep(t,.33,1))
+        const shutter = mist ? 0 : Math.min(.005,age), o = count++*STRIDE
+        data[o]=x; data[o+1]=y; data[o+2]=z; data[o+3]=radius
+        data[o+4] = -shutter*((speed-back)*c.dx - out*c.dz)
+        data[o+5] = -shutter*4.905*(life-2*age)*lift
+        data[o+6] = -shutter*((speed-back)*c.dz + out*c.dx)
+        data[o+7]=opacity; data[o+8]=mist ? 4 : 3; data[o+9]=grain
+      }
+    }
     for (const band of BANDS) {
       // Bias the volume forward to spend the sample budget inside the lens.
       const r = band[0], width = r * 2

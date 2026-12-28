@@ -30,7 +30,7 @@ function wheel(k: Form, r: number, w: number, rim: number, style: 'disc' | 'cast
 function roundLamp(k: Form, y: number, z: number, r: number, look: Look, x = 0, deep = 0.09) {
   const m = FRONT(y, z, x)
   k.lathe([[0.001, -deep], [r * 0.5, -deep * 0.92], [r * 0.9, -deep * 0.5], [r, 0], [r * 1.05, 0.004], [r * 1.04, 0.012], [r * 0.93, 0.012]], look, m, 24)
-  k.lathe([[r * 0.93, 0.006], [r * 0.6, -0.02], [r * 0.2, -0.034], [0.001, -0.034]], { ...CHROME, ao: 0.8 }, m, 18).ball(r * 0.16, { color: 0xd8d8cc, rough: 0.1 }, x, y, z + 0.018, 1, 1, 1, 8)
+  k.lathe([[r * 0.93, 0.006], [r * 0.6, -0.02], [r * 0.2, -0.034], [0.001, -0.034]], { ...CHROME, ao: 0.8 }, m, 18).ball(r * 0.16, { fx: 'projector', color: 0xd8d8cc, rough: 0.1 }, x, y, z + 0.018, 1, 1, 1, 8)
   k.lathe([[r * 0.93, 0.01], [r * 0.6, 0.022], [r * 0.3, 0.028], [0.001, 0.03]], { fx: 'glass', color: 0x30363a, metal: 0.16 }, m, 18)
 }
 function plate(k: Form, y: number, z: number, tilt = 0.15, kind: PlateKind = 'square') {
@@ -460,6 +460,8 @@ export function tukFar(kind: 'in' | 'th', variant = 0): Form {
   for (const [x, z] of [[0, zf], [xr, zr], [-xr, zr]]) k.add(new THREE.CylinderGeometry(r, r, 0.12, 8).rotateZ(Math.PI / 2).translate(x, r, z), { color: 0x1b1b1c, rough: 0.8 })
   const rows = (th ? [[0.45, -1.3, 0.28], [0.8, -1.36, 0.4], [1.04, -1.12, 0.5]] : [[0.3, -1.1, 0.38], [0.65, -1.22, 0.5], [1.0, -0.98, 0.585]]).map(([y, f, w]) => bow(w, th ? -0.8 : -0.62, f, y, 2.4, 6))
   k.skin(rows, LOW, { flip: true })
+  for (const x of th || !(variant & 1) ? [0] : [-.257,.257]) b(.13,.12,.04,{fx:'flute',color:0xd5dadd},x,th ? .74 : .655,th ? -1.38 : -1.23)
+  for (const x of [-.5,.5]) b(.08,.07,.03,RED,x,.62,th ? 1.35 : 1.27)
   const top = th ? 1.72 : 1.6, wz = th ? -1.05 : -0.9
   // The sides are open at this distance. Keep silhouettes in the same seat order.
   for (const x of [0, th ? -0.28 : -0.26, th ? 0.28 : 0.26]) {

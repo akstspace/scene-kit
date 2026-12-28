@@ -390,7 +390,7 @@ export function carFar(s: CarSpec): Form {
     if (pY) plate.push(...patch(0, 0.25, pY - 0.05, pY + 0.05))
   }
   if (s.clad) for (const i of range(rows.length - 1)) { const a = rows[i][0], b = rows[i + 1][0]; if (i > 0 && i < rows.length - 2) low.push([a, { ...a, y: s.clad }, { ...b, y: s.clad }], [a, { ...b, y: s.clad }, b]) }
-  k.both((f) => f.sheet(low, s.bumperLook ?? TRIM, { lift: 0.012 }).sheet(red, { color: 0x6b0608, rough: 0.3 }, { lift: 0.02 }).sheet(pale, { color: (s.lamp ?? 'led') === 'led' ? 0x5d646a : 0xaab2b8, rough: 0.15, metal: 0.5 }, { lift: 0.02 }).sheet(black, { color: 0x0e0f10, rough: 0.7 }, { lift: 0.015 }).sheet(plate, { color: 0xd8d8d2, rough: 0.5 }, { lift: 0.03 }))
+  k.both((f) => f.sheet(low, s.bumperLook ?? TRIM, { lift: 0.012 }).sheet(red, { fx: 'lens', color: 0x6b0608, rough: 0.3 }, { lift: 0.02 }).sheet(pale, { fx: 'lens', color: (s.lamp ?? 'led') === 'led' ? 0x5d646a : 0xaab2b8, rough: 0.15, metal: 0.5 }, { lift: 0.02 }).sheet(black, { color: 0x0e0f10, rough: 0.7 }, { lift: 0.015 }).sheet(plate, { color: 0xd8d8d2, rough: 0.5 }, { lift: 0.03 }))
   const by = (T: Tri[], look: Look) => {
     let rest = T
     for (const [f, l] of s.livery ?? []) { const a = rest.filter((t) => inArea(f, { ...t[0], x: (t[0].x + t[1].x + t[2].x) / 3, y: (t[0].y + t[1].y + t[2].y) / 3, z: (t[0].z + t[1].z + t[2].z) / 3 })); if (a.length) { k.both((k) => k.sheet(a, l)); rest = rest.filter((t) => !a.includes(t)) } }

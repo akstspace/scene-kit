@@ -6,7 +6,6 @@ import { driveVertex, rollingDepth, rollingGeometry, scriptedCar, seatPlan, stee
 import { wrapPi } from '../geo'
 import { land } from './land'
 import type { Country } from './looks/types'
-import { env } from './materials'
 import { choose } from './place'
 import { headingOf, type Exit, type Roads, type Seg } from './roads'
 import { Cls } from './types'
@@ -51,18 +50,6 @@ moving.onBeforeCompile = (s, gl) => {
 }
 moving.customProgramCacheKey = () => 'coat-moving'
 
-/** What headlamps throw on the road. */
-const beam = new THREE.ShaderMaterial({
-  uniforms: { uNight: env.uNight }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8,
-  vertexShader: 'varying vec2 vAt; void main() { vAt = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
-  fragmentShader: `uniform float uNight; varying vec2 vAt;
-    void main() {
-      vec2 p = vec2(abs(vAt.x - .5) * 2., vAt.y); float wide = .28 + p.y * .7;
-      float k = smoothstep(wide, wide * .25, p.x) * smoothstep(0., .12, p.y) * pow(1. - p.y, 1.6);
-      gl_FragColor = vec4(vec3(1., .93, .8) * k * uNight * .16, 1.);
-    }`,
-})
-
 interface Kind { lods: (THREE.InstancedMesh | undefined)[]; upTo: number[] }
 
 /** Is something of this radius and height at x, z behind houses? */
@@ -79,7 +66,6 @@ export class Traffic {
   private kinds = new Map<string, Kind>()
   private country?: Country
   private left = false
-  private beams: THREE.InstancedMesh
   private signals: { x: number; z: number; yaw: number }[] = []
   private looked = 0; private asked = 0; private born = 0; private made = 0
   private checked = new Map<string, boolean>()
@@ -87,11 +73,7 @@ export class Traffic {
   /** How many cars are about, at most */
   count = 8
 
-  constructor(readonly most = 14) {
-    this.beams = new THREE.InstancedMesh(new THREE.PlaneGeometry(6.5, 15).rotateX(-Math.PI / 2).translate(0, 0.02, -9.3), beam, most)
-    this.beams.frustumCulled = false; this.beams.renderOrder = 30
-    this.group.add(this.beams)
-  }
+  constructor(readonly most = 14) {}
 
   /** A scripted car has its own motion without joining the automatic traffic simulation. */
   rig(g: THREE.BufferGeometry, seed: number, driver?: boolean, passengers?: number) {
@@ -191,7 +173,7 @@ export class Traffic {
     while (end() > c.block - c.long / 2 - 1 && c.path.length > 2 && c.path[c.path.length - 2].s > need) { this.checked.set(this.key(c), false); c.path.pop() }
     if (end() < c.block) c.block = Infinity
   }
-  private spawn(x: number, z: number, roads: Roads, hidden: Hidden, anywhere: boolean, solid?: Solid, bulky?: Bulky) {
+  private spawn(x: number, z: number, roads: Roads, hidden: Hidden, anywhere: boolean, others: Body[], solid?: Solid, bulky?: Bulky) {
     let pick: { s: Seg; toB: boolean } | null = null, n = 0
     for (const s of roads.within(x, z, REACH)) {
       if (s.cls > Cls.Minor || s.len < 6) continue
@@ -224,6 +206,14 @@ export class Traffic {
     for (let at = -1; known() < need && known() > at; ) { at = known(); this.extend(car, roads, solid, bulky) }
     if (known() < need) { car.on = false; return }
     this.place(car); this.foresee(car)
+    // At a spawn there was no previous tick to brake on. Check the actual
+    // lane footprint, including the rear overhang, and leave stopping room.
+    const sn = Math.sin(car.heading), cs = Math.cos(car.heading)
+    for (const body of others) {
+      const dx = body.x - car.x, dz = body.z - car.z, along = dx * sn - dz * cs
+      if (Math.abs(dx * cs + dz * sn) < car.wide / 2 + .45 && along > -car.long / 2 - .45 &&
+          along < car.long / 2 + 1.4 + car.speed * car.speed / 10) { car.on = false; return }
+    }
     car.y = land.at(car.x, car.z)
   }
   private end(c: Car, e: Exit): P {
@@ -398,28 +388,26 @@ export class Traffic {
       c.y += (land.at(c.x, c.z) - c.y) * (1 - Math.exp(-c.speed * dt * 2.5))
       while (c.path.length > 3 && c.path[2].s < c.s - this.round(c) - 2) c.path.shift()
     }
-    if (on < Math.min(this.count, this.most) && time > this.born) { this.born = time + (anywhere ? 0.05 : 0.25); this.spawn(x, z, roads, hidden, anywhere, solid, bulky) }
+    if (on < Math.min(this.count, this.most) && time > this.born) { this.born = time + (anywhere ? 0.05 : 0.25); this.spawn(x, z, roads, hidden, anywhere, list, solid, bulky) }
     this.draw(x, z, time)
   }
 
   private draw(x: number, z: number, time: number) {
     for (const k of this.kinds.values()) for (const m of k.lods) if (m) m.count = 0
-    let lit = 0
     for (const c of this.cars) {
       if (!c.on) continue
       const m = this.mesh(c.id, c.shape, Math.hypot(c.x - x, c.z - z), time), i = m.count++
       o.position.set(c.x, c.y, c.z); o.rotation.set(0, -c.heading, 0); o.updateMatrix()
       m.setMatrixAt(i, o.matrix); m.setColorAt(i, c.paint)
       ;(m.geometry.attributes.drive as THREE.InstancedBufferAttribute).setXYZW(i, c.travel, c.brake, c.seed, c.steer)
+      m.geometry.userData.road.speed[i] = c.speed
       // The opaque far model has no cabin. Wait for a seated LOD before choosing a party.
       if (m.geometry.userData.seats.length) {
         c.occupants ??= seatPlan(m.geometry.userData.seats, c.seed)
         m.geometry.attributes.occupied.setXYZW(i, c.occupants.x, c.occupants.y, c.occupants.z, c.occupants.w)
       }
-      if (env.uNight.value > 0.1) { const d = c.long / 2 - 2.2; o.position.x += Math.sin(c.heading) * d; o.position.z -= Math.cos(c.heading) * d; o.updateMatrix(); this.beams.setMatrixAt(lit++, o.matrix) }
     }
     for (const k of this.kinds.values()) for (const m of k.lods) if (m) { m.visible = m.count > 0; if (m.count) m.instanceMatrix.needsUpdate = m.instanceColor!.needsUpdate = m.geometry.attributes.drive.needsUpdate = m.geometry.attributes.occupied.needsUpdate = true }
-    this.beams.count = lit; this.beams.instanceMatrix.needsUpdate = true
   }
 }
 const o = new THREE.Object3D()

@@ -99,7 +99,7 @@ export function headlamp(k: Form, T: Tri[], d: (a: number, y: number) => number,
 export function taillamp(k: Form, T: Tri[], d: (b: number, y: number) => number, line: XY[], style: TailStyle, near: boolean) {
   if (!T.length) return
   const flat = T.flat(), ys = flat.map((p) => p.y), y0 = Math.min(...ys), y1 = Math.max(...ys), bs = flat.map((p) => p.b), b0 = Math.min(...bs), b1 = Math.max(...bs), tall = y1 - y0 > (b1 - b0) * 0.9
-  if (!near) { k.sheet(T, { ...RED, fx: undefined, color: style === 'old' ? 0x7d0709 : 0x4d0405, metal: 0 }); if (style !== 'old') k.sweep(path(T, tall ? steps(y0 + 0.02, y1 - 0.02, 3).map((y) => [(b0 + b1) / 2, y] as XY) : steps(b0 + 0.02, b1 - 0.04, 5).map((b) => [b, lerp(y0, y1, 0.5)] as XY), 'b', 0.004), square(0.007), LIT, { cap: false }); return }
+  if (!near) { k.sheet(T, { ...RED, fx: style === 'old' ? 'lens' : undefined, color: style === 'old' ? 0x7d0709 : 0x4d0405, metal: 0 }); if (style !== 'old') k.sweep(path(T, tall ? steps(y0 + 0.02, y1 - 0.02, 3).map((y) => [(b0 + b1) / 2, y] as XY) : steps(b0 + 0.02, b1 - 0.04, 5).map((b) => [b, lerp(y0, y1, 0.5)] as XY), 'b', 0.004), square(0.007), LIT, { cap: false }); return }
   const [inside, rim] = split(T, (p) => d(p.b, p.y) + 0.004)
   k.sheet(rim, { ...GLOSS, ao: 0.6 })
   if (style === 'old') {

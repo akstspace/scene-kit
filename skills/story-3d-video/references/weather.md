@@ -33,6 +33,14 @@ Set `weather` on the film or shot and assign `S.weather` in `frame`. Use a prese
 - Steady presets sample wind at absolute time. Animated wind speed and direction are integrated on each simulation tick. Use `kit frames` to review those changes: it steps through the intervening frames even when saving only a few. A direct jump to a later time cannot recover an arbitrary scripted wind history.
 - For a wet street after a shower, use `weather:{preset:'cloudy', wetness:.85}`. For a dry gust use `weather:'windy'`. A bare studio shadow receiver has no physical surface: supply textured paving for a courtyard. Check the first frame after each cut, then consecutive frames. Run `node tools/weather-stage-review.mjs out/weather-study` from the kit for a fixed-camera test.
 
+## Night driving in rain
+
+Use `quality:'high'` or `'ultra'` with an outdoor set. For example, set `hour:22, weather:{preset:'rainy', rain:.85, wetness:.95}, effects:{volume:1}`. Start with a low camera looking along the road. Turn the car a few degrees to see the light on the rain and the broken reflection of each lamp separately. Leave space behind the wheels for the spray.
+
+- Automatic traffic and scripted vehicles with lamp geometry share the lighting. `S.put('sedan',10,1.5,{turn:180,driver:true})` starts with an occupied car. An unoccupied parked car remains dark until it moves. An active car keeps its lights when it stops. Braking strengthens the rear lamps.
+- The closest relevant vehicles share up to four headlights and two tail lights. High and ultra compute a shadow map for each selected headlight. Medium shadows up to two, low skips headlight shadows. Tail lights cast no shadows. `effects.volume:0` removes scattering in the air; the road, vehicles and individual drops still receive light. Rain contributes its own scatter even with `fogDensity:0`.
+- A moving tyre can throw water after the rain stops. The renderer uses signed rolling speed, the wheel centres and `wetness`. Up to 16 nearby contacts disturb the wet film. Spray and tracks approximate the current direction over a short distance; they do not simulate drainage or retain a long trail through turns. Contact uses the mapped ground level or zero on a custom outdoor set. Inspect elevated roads, kerbs, skids and fast turns separately.
+
 ## Trigger a sound from the action
 
 `kit sfx` lists the local recordings. Try `kit sfx step --json`, `kit sfx weather loop` and `kit sfx door`. The [index](../../../kit/library/sfx/index.json) contains IDs, descriptions, categories, loop flags and durations in seconds. Use `step-wood` for one footfall and `steps-wood` for a short recorded sequence. The mixer decodes only the requested files and caches recent sounds. The library uses 16 kHz mono FLAC for compact storage; high-frequency detail is limited. Listen for repetition when looping a short recording.

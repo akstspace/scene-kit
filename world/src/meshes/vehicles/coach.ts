@@ -186,8 +186,8 @@ export function coachFar(s: CoachSpec): Form {
     for (const [l, T] of by) f.sheet(T, l)
     const x = track(s, F) + s.wheel.w / 2 + 0.034, r = s.wheel.r
     for (const z of s.axles) f.add(new THREE.CircleGeometry(r * 1.12, 10).rotateY(Math.PI / 2).translate(x, r, z), { color: 0x101010, rough: 0.9 }).add(new THREE.CircleGeometry(s.wheel.rim, 8).rotateY(Math.PI / 2).translate(x + 0.01, r, z), { color: 0x6a6c6e, rough: 0.5, metal: 0.4 })
-    const f0 = hit(F, [W * 0.7, 0.75, zf + 1], [0, 0, -1]); f.box(0.34, 0.16, 0.05, 0, { color: 0x8d949a, rough: 0.2, metal: 0.4 }, W * 0.7, 0.75, f0.z)
-    for (const [lx, ly, c] of s.lampR) { const p = hit(F, [lx, ly, zr - 1], [0, 0, 1]); f.box(0.1, 0.1, 0.02, 0, { color: c, rough: 0.3 }, lx, ly, p.z) }
+    const f0 = hit(F, [W * 0.7, 0.75, zf + 1], [0, 0, -1]); f.box(0.34, 0.16, 0.05, 0, { fx: 'lens', color: 0x8d949a, rough: 0.2, metal: 0.4 }, W * 0.7, 0.75, f0.z)
+    for (const [lx, ly, c] of s.lampR) { const p = hit(F, [lx, ly, zr - 1], [0, 0, 1]); f.box(0.1, 0.1, 0.02, 0, { fx: 'lens', color: c, rough: 0.3 }, lx, ly, p.z) }
   })
   if (s.sign) k.box(s.sign.w, s.sign.h, 0.03, 0, { color: 0x2a1c08, rough: 0.3, glow: 0.2 }, 0, s.sign.y, hit(F, [0, s.sign.y, zf + 1], [0, 0, -1]).z)
   s.farExtra?.(k)

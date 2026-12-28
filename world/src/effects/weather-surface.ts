@@ -36,9 +36,9 @@ export const IMPACT_GLSL = /* glsl */ `
     hit *= (1. - smoothstep(.045, .15, pixel)) * .027 / width;
     float crest = 1. - smoothstep(0., width, abs(d));
     float trough = 1. - smoothstep(0., width, abs(d + .049));
-    float slope = (crest - .86 * trough) * (.038 + .022 * ice);
+    float slope = (crest - .86 * trough) * (.031 + .022 * ice);
     float splash = (1. - smoothstep(.05, .26, age)) * (1. - smoothstep(.01, .04 + width + .02 * ice, r));
-    return hit * vec3(q * (slope / max(.025, r)), splash * (.24 + .25 * ice) + .048 * crest);
+    return hit * vec3(q * (slope / max(.025, r)), splash * (.24 + .25 * ice) + .011 * crest);
   }
   vec3 pavementImpacts(vec2 wp, float w) {
     vec3 drops = vec3(0.);

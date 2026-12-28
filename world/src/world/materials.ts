@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { IMPACT_GLSL, SNOW_GLSL } from '../effects/weather-surface'
+import { TRACKS, tracks } from '../effects/road'
 import { aggregate } from '../textures/aggregate'
 import { SURF_GLSL, surf } from '../textures/surfaces'
 
@@ -322,6 +323,24 @@ const GROUND_FRAG = /* glsl */ `
 
   vec2 ripple = vec2(0.);
   float disturbance = 0.;
+  if (damp > 0. && uTrackN > 0) {
+    float wake = 0.;
+    for (int i = 0; i < uTrackN; i++) {
+      vec4 tyre = uTrack[i], tread = uTread[i];
+      vec2 d = wp - tyre.xy, across = vec2(-tyre.w,tyre.z);
+      float along = -dot(d,tyre.zw), width = tread.x;
+      if (abs(vGw.y - tread.w) > .05 || along < -.12 || along > tread.y) continue;
+      float side = dot(d,across) + .027*fines.g;
+      float bank = abs(side) - width - .038*along;
+      float edge = min(.14,w*.45);
+      float hit = tread.z * smoothstep(-.12,.06,along) * (1. - smoothstep(.1,1.,along/tread.y));
+      wake = max(wake, hit * (1. - smoothstep(-.045-edge,.04+edge,bank)));
+      ripple += across * sign(side) * hit * .064 * (1. - smoothstep(.01,.08+edge,abs(bank)));
+    }
+    pool *= 1. - .77*wake;
+    gRough += wake * (.105 + .11*grain);
+    ripple += wake * .048 * fines.rg;
+  }
   if (damp > 0. && (uRain > 0. || uHail > 0.)) {
     // Above the resolution limit, the same drops broaden the reflected lobe.
     float water = damp * mix((.32 + .46 * slick) * (1. - .65 * joint), 1., pool);
@@ -329,7 +348,7 @@ const GROUND_FRAG = /* glsl */ `
     gRough += .085 * disturbance;
     if (w < .081) {
       vec3 drops = pavementImpacts(wp, w);
-      ripple = drops.xy * water;
+      ripple += drops.xy * water;
       // Aeration scatters incident light on the crest, also where the
       // reflected street is dark. Limit the brief opaque core of a splash.
       float froth = min(.78, drops.z * 6.8) * mix(damp, water, .5);
@@ -342,8 +361,8 @@ function groundMaterial(low = false) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, depthTest: false, depthWrite: false })
   // Anything painted on top of water closes the hole again, so bridges are solid. What lies low shows only through its own hole.
   Object.assign(m, low ? { stencilWrite: true, stencilRef: 2, stencilFunc: THREE.EqualStencilFunc } : { stencilWrite: true, stencilRef: 0, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp })
-  return patch(m, 'ground-wet-v8', (s) => {
-    Object.assign(s.uniforms, surf, pavement)
+  return patch(m, 'ground-wet-v9', (s) => {
+    Object.assign(s.uniforms, surf, pavement, tracks)
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float kind; attribute vec2 guv; flat varying float vKind, vMarkHalf; varying vec2 vGuv; varying vec3 vGw;')
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0., 1., 0.);')
@@ -354,6 +373,7 @@ function groundMaterial(low = false) {
         ${LAMP_GLSL}
         ${SNOW_GLSL}
         ${IMPACT_GLSL}
+        uniform int uTrackN; uniform vec4 uTrack[${TRACKS}], uTread[${TRACKS}];
         uniform sampler2D uNoise, uChips, uMirror, uStreetDepth; uniform mat4 uMirrorM;
         uniform float uWetness, uHasMirror, uRoadMirrorY; flat varying float vKind, vMarkHalf; varying vec2 vGuv; varying vec3 vGw;
         ${SNOWPACK_GLSL}`)
@@ -362,7 +382,10 @@ function groundMaterial(low = false) {
       .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize((viewMatrix * vec4(0., cameraPosition.y < 0. ? -1. : 1., 0., 0.)).xyz); vec3 nonPerturbedNormal = normal;')
       .replace('#include <normal_fragment_maps>', `
         normal = surfBend(normal, -vViewPosition, vGuv, gSlope * clamp(1.4 - w * 9., 0., 1.));
-        normal = surfBend(normal, -vViewPosition, wp, grit * (.54 - .49 * pool) + ripple);
+        // The small facets left between impacts spread point highlights
+        // along the grazing axis even beyond the resolved ripple field.
+        vec2 capillary = disturbance * (.18 * fines.rg + .08 * patches.rb + .23 * vec2(grain,fines.b));
+        normal = surfBend(normal, -vViewPosition, wp, grit * (.54 - .42 * pool) + capillary + ripple);
         vec3 groundNormal = (vec4(normal, 0.) * viewMatrix).xyz;`)
       .replace('#include <opaque_fragment>', `
         // Occlude the broad sky reflection in the pores between wet stones.
@@ -390,7 +413,7 @@ function groundMaterial(low = false) {
             // coating follows the grain; on deep water only the drop field
             // and fine capillary waves remain. Keep street depth unperturbed.
             vec2 skin = (groundNormal.xz - ripple) * .033 + patches.rb * .004;
-            skin += disturbance * (.014 * fines.rg + .008 * vec2(grain, fines.b));
+            skin += disturbance * (.039 * fines.rg + .016 * vec2(grain, fines.b));
             float tilt = dot(V.xz, ripple) + dot(V.xz, skin);
             vec2 slope = ripple + skin;
             vec4 delta = uMirrorM * vec4(V.y * slope.x, tilt, V.y * slope.y, 0.);

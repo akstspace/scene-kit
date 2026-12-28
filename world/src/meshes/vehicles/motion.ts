@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { CabinJoint, CabinSeat, Hub } from './form'
+import { roadRig } from '../../effects/road'
 
 /** Four exact 24-bit integers fit in one instanced attribute, even on a double decker.
  * Bit zero is always the driver. Shuffle within priority groups, preserving the same
@@ -203,6 +204,7 @@ export function rollingGeometry(g: THREE.BufferGeometry, count: number) {
   out.setAttribute('hub', shared.hub); out.setAttribute('seatId', shared.seatId)
   out.setAttribute('riderSeat', shared.seatId)
   out.userData.seats = seats
+  out.userData.road = roadRig(g, count)
   const occupied = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)
   out.setAttribute('occupied', occupied)
   const drive = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4).setUsage(THREE.DynamicDrawUsage)
@@ -237,6 +239,7 @@ export function scriptedCar(g: THREE.BufferGeometry, seed: number, driver?: bool
     steer = controls ? controls.steer ?? 0 : steering(steer, base, distance, turn, dt)
     if (controls?.brake !== undefined) brake = controls.brake
     speed = next; travel += distance
+    geometry.userData.road.speed[0] = distance / dt
     geometry.setDrawRange(started || driver ? 0 : g.drawRange.start, Infinity)
     drive.setXYZW(0, travel, started || driver ? brake : -1, seed, steer)
     drive.needsUpdate = true

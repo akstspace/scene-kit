@@ -34,7 +34,8 @@ import*as b from"/three/build/three.module.js";const m=(e,t,n)=>Math.min(n,Math.
     vec3 T = a * st0.x + b * st1.x, B = a * st0.y + b * st1.y;
     float d = max(dot(T, T), dot(B, B));
     return d == 0. ? N : normalize(N * sqrt(max(1. - dot(s, s), .05)) + (T * s.x + B * s.y) * inversesqrt(d));
-  }`;({}),b.ShaderChunk.opaque_fragment+=`
+  }`;({}),new b.Matrix4,new b.Matrix3,new b.Vector3,new b.Vector3,new b.Vector3;const{smoothstep:st,clamp:ct}=b.MathUtils;Array.from({length:6},()=>new b.Vector4),Array.from({length:6},()=>new b.Vector4),Array.from({length:6},()=>new b.Color),Array.from({length:4},()=>new b.Matrix4),[,,,,].fill(null);const lt={uTrackN:{value:0},uTrack:{value:Array.from({length:16},()=>new b.Vector4)},uTread:{value:Array.from({length:16},()=>new b.Vector4)}};`${Array.from({length:4},(e,t)=>`if (i == ${t}) return texture(uCarShadow[${t}],uv);`).join(`
+    `)}`,b.ShaderChunk.opaque_fragment+=`
 #ifdef USE_FOG
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, smoothstep(fogNear, fogFar, vFogDepth));
 #endif`,b.ShaderChunk.fog_fragment=``;{let e=b.ShaderChunk.shadowmap_pars_fragment,t=e.indexOf(`float getShadow( sampler2DShadow`),n=e.indexOf(`float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;`,t),r=e.indexOf(`) * 0.2;`,n);t>=0&&n>t&&r>n&&r<e.indexOf(`return mix(`,t)&&(b.ShaderChunk.shadowmap_pars_fragment=e.slice(0,n)+`
@@ -46,7 +47,7 @@ import*as b from"/three/build/three.module.js";const m=(e,t,n)=>Math.min(n,Math.
           + (SHADOW_TAP(2., 1.) + SHADOW_TAP(-2., -1.) + SHADOW_TAP(-1., 2.) + SHADOW_TAP(1., -2.)) * .12
           + (SHADOW_TAP(1., 3.) + SHADOW_TAP(-1., -3.) + SHADOW_TAP(3., -1.) + SHADOW_TAP(-3., 1.)) * .08;
         #undef SHADOW_TAP
-      }`+e.slice(r+8))}const st=`
+      }`+e.slice(r+8))}const ut=`
   uniform int uLampN; uniform vec4 uLamp[24]; uniform vec3 uLampCol[24];
   /** Light from the street lamps that falls on a surface */
   vec3 lampLight(vec3 at, vec3 n) {
@@ -57,7 +58,7 @@ import*as b from"/three/build/three.module.js";const m=(e,t,n)=>Math.min(n,Math.
       if (r2 < 900.) { float k = 1. - r2 * r2 / 810000.; sum += uLampCol[i] * uLamp[i].w * max(0., dot(n, d)) / (r2 * sqrt(r2)) * k * k; }
     }
     return sum;
-  }`,X={uTime:{value:0},uWind:{value:1},uWindDirection:{value:120},uGusts:{value:0},uRain:{value:0},uSnowCover:{value:0},uHail:{value:0},uWetness:{value:0},uNight:{value:0},uSunDir:{value:new b.Vector3(.4,.6,.3)},uSunCol:{value:new b.Color(1,.9,.75)},uHorizon:{value:new b.Color(.75,.8,.85)},uZenith:{value:new b.Color(.25,.45,.75)},uFog:{value:new b.Vector2(120,640)},uNoise:{value:null},uLampN:{value:0},uLamp:{value:Array.from({length:24},()=>new b.Vector4)},uLampCol:{value:Array.from({length:24},()=>new b.Color)}};X.uNoise.value=function(){let e=8117,t=()=>(e=e*16807%0x7fffffff)/0x7fffffff,n=/* @__PURE__ */ new Uint8Array(262144),r=e=>{let n=Float32Array.from({length:e*e},()=>t());return(t,r)=>{let i=t/256*e,a=r/256*e,o=Math.floor(i),s=Math.floor(a),c=e=>e*e*(3-2*e),l=c(i-o),u=c(a-s),d=(t,r)=>n[t%e+r%e*e];return(d(o,s)*(1-l)+d(o+1,s)*l)*(1-u)+(d(o,s+1)*(1-l)+d(o+1,s+1)*l)*u}},i=()=>[r(8),r(32),r(128)],a=[i(),i(),i()],o=r(128);for(let e=0;e<256;e++)for(let r=0;r<256;r++){let i=(r+e*256)*4;a.forEach(([t,a,o],s)=>{n[i+s]=255*(t(r,e)*.4+a(r,e)*.32+o(r,e)*.28)}),n[i+3]=255*(.35*t()+.65*o(r,e))}let s=new b.DataTexture(n,256,256);return s.wrapS=s.wrapT=b.RepeatWrapping,s.minFilter=b.LinearMipmapLinearFilter,s.magFilter=b.LinearFilter,s.generateMipmaps=!0,s.anisotropy=8,s.needsUpdate=!0,s}();function ct(e,t,n){return e.onBeforeCompile=e=>{Object.assign(e.uniforms,X),n(e)},e.customProgramCacheKey=()=>t,e}const Z=new b.DataTexture(function(e=512){let t=17393,n=()=>(t=t*16807%0x7fffffff)/0x7fffffff,r=t=>(t+e)%e,i=(t,n)=>r(n)*e+r(t),a=new Float32Array(e*e),o=new Uint8ClampedArray(e*e*4);for(let e=0;e<a.length;e++)a[e]=n()*.32,o[4*e+2]=58+85*n(),o[4*e+3]=20+48*n();for(let t=0;t<e*e/12;t++){let t=Math.floor(n()*e),r=Math.floor(n()*e),s=.8+5*n()**3,c=1+n(),l=n()*Math.PI,u=Math.cos(l),d=Math.sin(l),f=.35+.18*s+.3*n(),p=78+170*n(),m=65+175*n(),h=Math.ceil(s);for(let e=-h;e<=h;e++)for(let l=-h;l<=h;l++){let h=(u*l-d*e)/s,g=(d*l+u*e)*c/s,_=h*h+g*g+.14*n();if(_>=1)continue;let v=i(t+l,r+e),y=f*Math.min(1-_*.26,(1-_)*2)+.11*n();y<a[v]||(a[v]=y,o[v*4+2]=p*(.85+.21*n()),o[v*4+3]=m*(1-.6*_))}}for(let t=0;t<e;t++)for(let n=0;n<e;n++){let e=i(n,t)*4;o[e]=127.5+70*(a[i(n-1,t)]-a[i(n+1,t)]),o[e+1]=127.5+70*(a[i(n,t-1)]-a[i(n,t+1)])}return new Uint8Array(o.buffer)}(),512,512);Z.wrapS=Z.wrapT=b.RepeatWrapping,Z.minFilter=b.LinearMipmapLinearFilter,Z.magFilter=b.LinearFilter,Z.generateMipmaps=!0,Z.anisotropy=8,Z.needsUpdate=!0;const lt={uChips:{value:Z},uMirror:{value:null},uStreetDepth:{value:null},uMirrorM:{value:new b.Matrix4},uHasMirror:{value:0},uRoadMirrorY:{value:0}},ut=`
+  }`,dt={uTime:{value:0},uWind:{value:1},uWindDirection:{value:120},uGusts:{value:0},uRain:{value:0},uSnowCover:{value:0},uHail:{value:0},uWetness:{value:0},uNight:{value:0},uSunDir:{value:new b.Vector3(.4,.6,.3)},uSunCol:{value:new b.Color(1,.9,.75)},uHorizon:{value:new b.Color(.75,.8,.85)},uZenith:{value:new b.Color(.25,.45,.75)},uFog:{value:new b.Vector2(120,640)},uNoise:{value:null},uLampN:{value:0},uLamp:{value:Array.from({length:24},()=>new b.Vector4)},uLampCol:{value:Array.from({length:24},()=>new b.Color)}};dt.uNoise.value=function(){let e=8117,t=()=>(e=e*16807%0x7fffffff)/0x7fffffff,n=/* @__PURE__ */ new Uint8Array(262144),r=e=>{let n=Float32Array.from({length:e*e},()=>t());return(t,r)=>{let i=t/256*e,a=r/256*e,o=Math.floor(i),s=Math.floor(a),c=e=>e*e*(3-2*e),l=c(i-o),u=c(a-s),d=(t,r)=>n[t%e+r%e*e];return(d(o,s)*(1-l)+d(o+1,s)*l)*(1-u)+(d(o,s+1)*(1-l)+d(o+1,s+1)*l)*u}},i=()=>[r(8),r(32),r(128)],a=[i(),i(),i()],o=r(128);for(let e=0;e<256;e++)for(let r=0;r<256;r++){let i=(r+e*256)*4;a.forEach(([t,a,o],s)=>{n[i+s]=255*(t(r,e)*.4+a(r,e)*.32+o(r,e)*.28)}),n[i+3]=255*(.35*t()+.65*o(r,e))}let s=new b.DataTexture(n,256,256);return s.wrapS=s.wrapT=b.RepeatWrapping,s.minFilter=b.LinearMipmapLinearFilter,s.magFilter=b.LinearFilter,s.generateMipmaps=!0,s.anisotropy=8,s.needsUpdate=!0,s}();function X(e,t,n){return e.onBeforeCompile=e=>{Object.assign(e.uniforms,dt),n(e)},e.customProgramCacheKey=()=>t,e}const Z=new b.DataTexture(function(e=512){let t=17393,n=()=>(t=t*16807%0x7fffffff)/0x7fffffff,r=t=>(t+e)%e,i=(t,n)=>r(n)*e+r(t),a=new Float32Array(e*e),o=new Uint8ClampedArray(e*e*4);for(let e=0;e<a.length;e++)a[e]=n()*.32,o[4*e+2]=58+85*n(),o[4*e+3]=20+48*n();for(let t=0;t<e*e/12;t++){let t=Math.floor(n()*e),r=Math.floor(n()*e),s=.8+5*n()**3,c=1+n(),l=n()*Math.PI,u=Math.cos(l),d=Math.sin(l),f=.35+.18*s+.3*n(),p=78+170*n(),m=65+175*n(),h=Math.ceil(s);for(let e=-h;e<=h;e++)for(let l=-h;l<=h;l++){let h=(u*l-d*e)/s,g=(d*l+u*e)*c/s,_=h*h+g*g+.14*n();if(_>=1)continue;let v=i(t+l,r+e),y=f*Math.min(1-_*.26,(1-_)*2)+.11*n();y<a[v]||(a[v]=y,o[v*4+2]=p*(.85+.21*n()),o[v*4+3]=m*(1-.6*_))}}for(let t=0;t<e;t++)for(let n=0;n<e;n++){let e=i(n,t)*4;o[e]=127.5+70*(a[i(n-1,t)]-a[i(n+1,t)]),o[e+1]=127.5+70*(a[i(n,t-1)]-a[i(n,t+1)])}return new Uint8Array(o.buffer)}(),512,512);Z.wrapS=Z.wrapT=b.RepeatWrapping,Z.minFilter=b.LinearMipmapLinearFilter,Z.magFilter=b.LinearFilter,Z.generateMipmaps=!0,Z.anisotropy=8,Z.needsUpdate=!0;const en={uChips:{value:Z},uMirror:{value:null},uStreetDepth:{value:null},uMirrorM:{value:new b.Matrix4},uHasMirror:{value:0},uRoadMirrorY:{value:0}},tn=`
   vec3 snowClumps(vec2 wp, vec2 warp) {
     mat2 turn = mat2(.8, .6, -.6, .8);
     vec4 c = texture2D(uChips, turn * wp * .157 + warp * .019);
@@ -67,11 +68,11 @@ import*as b from"/three/build/three.module.js";const m=(e,t,n)=>Math.min(n,Math.
     // At depth the separate patches join up, hiding the colour of the
     // substrate. Retain the original thin dusting at low cover.
     return mix(settled, smoothstep(.04, .56, settled), .94 * smoothstep(.15, .73, uSnowCover));
-  }`;function dt(e=!1){let t=new b.MeshStandardMaterial({vertexColors:!0,side:b.DoubleSide,depthTest:!1,depthWrite:!1});return Object.assign(t,e?{stencilWrite:!0,stencilRef:2,stencilFunc:b.EqualStencilFunc}:{stencilWrite:!0,stencilRef:0,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp,stencilZFail:b.ReplaceStencilOp}),ct(t,`ground-wet-v8`,e=>{Object.assign(e.uniforms,at,lt),e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
+  }`;function nn(e=!1){let t=new b.MeshStandardMaterial({vertexColors:!0,side:b.DoubleSide,depthTest:!1,depthWrite:!1});return Object.assign(t,e?{stencilWrite:!0,stencilRef:2,stencilFunc:b.EqualStencilFunc}:{stencilWrite:!0,stencilRef:0,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp,stencilZFail:b.ReplaceStencilOp}),X(t,`ground-wet-v9`,e=>{Object.assign(e.uniforms,at,en,lt),e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
 attribute float kind; attribute vec2 guv; flat varying float vKind, vMarkHalf; varying vec2 vGuv; varying vec3 vGw;`).replace(`#include <beginnormal_vertex>`,`vec3 objectNormal = vec3(0., 1., 0.);`).replace(`#include <begin_vertex>`,`#include <begin_vertex>
 vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(position, 1.)).xyz;`),e.fragmentShader=e.fragmentShader.replace(`#include <common>`,`#include <common>
         ${ot}
-        ${st}
+        ${ut}
         ${nt}
 
   uniform float uTime, uRain, uHail;
@@ -97,9 +98,9 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
     hit *= (1. - smoothstep(.045, .15, pixel)) * .027 / width;
     float crest = 1. - smoothstep(0., width, abs(d));
     float trough = 1. - smoothstep(0., width, abs(d + .049));
-    float slope = (crest - .86 * trough) * (.038 + .022 * ice);
+    float slope = (crest - .86 * trough) * (.031 + .022 * ice);
     float splash = (1. - smoothstep(.05, .26, age)) * (1. - smoothstep(.01, .04 + width + .02 * ice, r));
-    return hit * vec3(q * (slope / max(.025, r)), splash * (.24 + .25 * ice) + .048 * crest);
+    return hit * vec3(q * (slope / max(.025, r)), splash * (.24 + .25 * ice) + .011 * crest);
   }
   vec3 pavementImpacts(vec2 wp, float w) {
     vec3 drops = vec3(0.);
@@ -114,9 +115,10 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
     if (uHail > 0.) drops += impact(wp / .54 + 13.1, w / .54, 2.45, uHail, 1.);
     return drops;
   }
+        uniform int uTrackN; uniform vec4 uTrack[16], uTread[16];
         uniform sampler2D uNoise, uChips, uMirror, uStreetDepth; uniform mat4 uMirrorM;
         uniform float uWetness, uHasMirror, uRoadMirrorY; flat varying float vKind, vMarkHalf; varying vec2 vGuv; varying vec3 vGw;
-        ${ut}`).replace(`#include <color_fragment>`,`
+        ${tn}`).replace(`#include <color_fragment>`,`
   vec2 wp = vGw.xz;
   vec4 fines = texture2D(uNoise, wp * .83) - .5;
   vec3 patches = texture2D(uNoise, wp * .11 + .3).rgb - .5;
@@ -299,6 +301,24 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
 
   vec2 ripple = vec2(0.);
   float disturbance = 0.;
+  if (damp > 0. && uTrackN > 0) {
+    float wake = 0.;
+    for (int i = 0; i < uTrackN; i++) {
+      vec4 tyre = uTrack[i], tread = uTread[i];
+      vec2 d = wp - tyre.xy, across = vec2(-tyre.w,tyre.z);
+      float along = -dot(d,tyre.zw), width = tread.x;
+      if (abs(vGw.y - tread.w) > .05 || along < -.12 || along > tread.y) continue;
+      float side = dot(d,across) + .027*fines.g;
+      float bank = abs(side) - width - .038*along;
+      float edge = min(.14,w*.45);
+      float hit = tread.z * smoothstep(-.12,.06,along) * (1. - smoothstep(.1,1.,along/tread.y));
+      wake = max(wake, hit * (1. - smoothstep(-.045-edge,.04+edge,bank)));
+      ripple += across * sign(side) * hit * .064 * (1. - smoothstep(.01,.08+edge,abs(bank)));
+    }
+    pool *= 1. - .77*wake;
+    gRough += wake * (.105 + .11*grain);
+    ripple += wake * .048 * fines.rg;
+  }
   if (damp > 0. && (uRain > 0. || uHail > 0.)) {
     // Above the resolution limit, the same drops broaden the reflected lobe.
     float water = damp * mix((.32 + .46 * slick) * (1. - .65 * joint), 1., pool);
@@ -306,7 +326,7 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
     gRough += .085 * disturbance;
     if (w < .081) {
       vec3 drops = pavementImpacts(wp, w);
-      ripple = drops.xy * water;
+      ripple += drops.xy * water;
       // Aeration scatters incident light on the crest, also where the
       // reflected street is dark. Limit the brief opaque core of a splash.
       float froth = min(.78, drops.z * 6.8) * mix(damp, water, .5);
@@ -315,7 +335,10 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
   }
 `).replace(`#include <roughnessmap_fragment>`,`float roughnessFactor = clamp(gRough, .08, 1.);`).replace(`#include <normal_fragment_begin>`,`float faceDirection = 1.; vec3 normal = normalize((viewMatrix * vec4(0., cameraPosition.y < 0. ? -1. : 1., 0., 0.)).xyz); vec3 nonPerturbedNormal = normal;`).replace(`#include <normal_fragment_maps>`,`
         normal = surfBend(normal, -vViewPosition, vGuv, gSlope * clamp(1.4 - w * 9., 0., 1.));
-        normal = surfBend(normal, -vViewPosition, wp, grit * (.54 - .49 * pool) + ripple);
+        // The small facets left between impacts spread point highlights
+        // along the grazing axis even beyond the resolved ripple field.
+        vec2 capillary = disturbance * (.18 * fines.rg + .08 * patches.rb + .23 * vec2(grain,fines.b));
+        normal = surfBend(normal, -vViewPosition, wp, grit * (.54 - .42 * pool) + capillary + ripple);
         vec3 groundNormal = (vec4(normal, 0.) * viewMatrix).xyz;`).replace(`#include <opaque_fragment>`,`
         // Occlude the broad sky reflection in the pores between wet stones.
         // Direct specular stays intact so glints take their colour from the light.
@@ -342,7 +365,7 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
             // coating follows the grain; on deep water only the drop field
             // and fine capillary waves remain. Keep street depth unperturbed.
             vec2 skin = (groundNormal.xz - ripple) * .033 + patches.rb * .004;
-            skin += disturbance * (.014 * fines.rg + .008 * vec2(grain, fines.b));
+            skin += disturbance * (.039 * fines.rg + .016 * vec2(grain, fines.b));
             float tilt = dot(V.xz, ripple) + dot(V.xz, skin);
             vec2 slope = ripple + skin;
             vec4 delta = uMirrorM * vec4(V.y * slope.x, tilt, V.y * slope.y, 0.);
@@ -368,14 +391,14 @@ vKind = kind; vMarkHalf = abs(guv.y); vGuv = guv; vGw = (modelMatrix * vec4(posi
         }
         #include <opaque_fragment>`).replace(`#include <lights_fragment_end>`,`#include <lights_fragment_end>
 reflectedLight.directDiffuse += lampLight(vGw, groundNormal) * BRDF_Lambert(material.diffuseColor);`).replace(`#include <aomap_fragment>`,`#include <aomap_fragment>
-        reflectedLight.indirectDiffuse *= (cameraPosition.y < 0. ? .35 : .74) * (1. - joint * .24);`)})}dt(),dt(!0);const en=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(en,{stencilWrite:!0,stencilRef:2,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp});const tn=new b.MeshBasicMaterial({colorWrite:!1,side:b.DoubleSide});Object.assign(tn,{stencilWrite:!0,stencilRef:0,stencilFunc:b.EqualStencilFunc});const nn=new b.MeshBasicMaterial({colorWrite:!1,side:b.DoubleSide});Object.assign(nn,{stencilWrite:!0,stencilRef:2,stencilFunc:b.EqualStencilFunc}),ct(new b.MeshStandardMaterial({vertexColors:!0,roughness:.85,shadowSide:b.DoubleSide}),`kerb-v2`,e=>{Object.assign(e.uniforms,at),e.uniforms.uChips=lt.uChips,e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
+        reflectedLight.indirectDiffuse *= (cameraPosition.y < 0. ? .35 : .74) * (1. - joint * .24);`)})}nn(),nn(!0);const rn=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(rn,{stencilWrite:!0,stencilRef:2,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp});const an=new b.MeshBasicMaterial({colorWrite:!1,side:b.DoubleSide});Object.assign(an,{stencilWrite:!0,stencilRef:0,stencilFunc:b.EqualStencilFunc});const on=new b.MeshBasicMaterial({colorWrite:!1,side:b.DoubleSide});Object.assign(on,{stencilWrite:!0,stencilRef:2,stencilFunc:b.EqualStencilFunc}),X(new b.MeshStandardMaterial({vertexColors:!0,roughness:.85,shadowSide:b.DoubleSide}),`kerb-v2`,e=>{Object.assign(e.uniforms,at),e.uniforms.uChips=en.uChips,e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
 attribute vec4 kerb; varying vec2 vK; flat varying vec2 vKi; varying vec3 vGw; varying float vDeep;`).replace(`#include <begin_vertex>`,`#include <begin_vertex>
 vK = kerb.xy; vKi = kerb.zw; vGw = (modelMatrix * vec4(position, 1.)).xyz; vDeep = -position.y;`),e.fragmentShader=e.fragmentShader.replace(`#include <common>`,`#include <common>
       ${ot}
-      ${st}
+      ${ut}
       ${nt}
       uniform sampler2D uNoise, uChips; uniform float uWetness; varying vec2 vK; flat varying vec2 vKi; varying vec3 vGw; varying float vDeep;
-      ${ut}`).replace(`#include <color_fragment>`,`
+      ${tn}`).replace(`#include <color_fragment>`,`
       float paintKind = floor(vKi.y / 16. + .001), len = vKi.y - paintKind * 16.;
       // Course joints wander a few millimetres. Break up both the stone
       // division and the worn paint along that same boundary.
@@ -435,4 +458,4 @@ vK = kerb.xy; vKi = kerb.zw; vGw = (modelMatrix * vec4(position, 1.)).xyz; vDeep
 reflectedLight.directDiffuse += lampLight(vGw, normalize((vec4(normal, 0.) * viewMatrix).xyz)) * BRDF_Lambert(material.diffuseColor);`).replace(`#include <aomap_fragment>`,`#include <aomap_fragment>
       float contact = max(foot * .52, groove * .46) * (1. - snow);
       reflectedLight.indirectDiffuse *= .74 * (1. - contact);
-      reflectedLight.indirectSpecular *= 1. - contact;`)});const rn=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(rn,{stencilWrite:!0,stencilRef:1,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp}),new b.MeshStandardMaterial({vertexColors:!0,roughness:.75});const an=[`cap`,`beanie`,`kufi`,`songkok`,`turban`,`sunhat`,`nonla`,`ghutra`,`agal`,`glasses`,`shades`,`phones`,`pack`,`tote`,`paper`,`brief`,`sling`,`cup`,`studs`],Q=[`cap`,`beanie`,`kufi`,`songkok`,`turban`,`sunhat`,`nonla`,`ghutra`],$=(e,t,n)=>Math.min(n,Math.max(t,e));function on(e,t){let n=an.indexOf(e),[r,i,a,o]=t.face,s=t.head,c=t.torso,l=t.joints,u=(e,t,r,i,a,o,s,c=!1)=>({kind:n,bone:(e=>O.indexOf(e))(e),m:Float64Array.of(t,0,0,a,0,r,0,o,0,0,i,s),hang:c});if(e===`phones`){let e=t.ear?.[0]??o-.022,n=(i-e+.003)/1.69;return u(`head`,$((t.ear?.[4]??U(s,o,1)+.008)-.005,.068,.093),n,.105,0,e+.42*n,(t.ear?.[1]??0)-.005)}if(Q.includes(e)||e===`agal`){let e=a+.022,t=U(s,e,2),n=U(s,e,5);return u(`head`,U(s,e,1)+.002,i-e,(n-t)/2+.003,0,e,(t+n)/2)}switch(e){case`glasses`:case`shades`:{let e=U(s,o-.004,3)-.007,n=$(Math.max(r/.0325,((t.ear?.[4]??.085)-.007)/.078),.94,1.11),i=$((t.ear?.[1]??e+.119)-e,.093,.153);return u(`head`,n,r/.0325,i/.119,0,o+.001,e)}case`studs`:{let e=t.ear??[o-.01,0,.03,.02,.09],n=e[0]-e[2]*.84;return u(`head`,U(s,n,1)+.009,1,1,0,n,e[1]-.008)}case`pack`:{let e=l.pit[1]-.035;return u(`chest`,.95,.95,.95,0,e,Math.max(U(c,e,4),U(c,e+.15,4))+.082)}case`sling`:{let e=l.hipR[1]-.02;return u(`pelvis`,1,1,1,U(c,e,2)+.035,e,.03)}case`cup`:return u(`gripR`,1,1,1,.004,-.047,-.078);default:return u(`gripL`,1,1,1,0,-.03,-.085,!0)}}new b.Matrix4,new b.Color(1,1,1);export{O as BONES,Q as HATS,an as PROPS,tt as Rig,on as fit};
+      reflectedLight.indirectSpecular *= 1. - contact;`)});const sn=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(sn,{stencilWrite:!0,stencilRef:1,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp}),new b.MeshStandardMaterial({vertexColors:!0,roughness:.75});const cn=[`cap`,`beanie`,`kufi`,`songkok`,`turban`,`sunhat`,`nonla`,`ghutra`,`agal`,`glasses`,`shades`,`phones`,`pack`,`tote`,`paper`,`brief`,`sling`,`cup`,`studs`],Q=[`cap`,`beanie`,`kufi`,`songkok`,`turban`,`sunhat`,`nonla`,`ghutra`],$=(e,t,n)=>Math.min(n,Math.max(t,e));function ln(e,t){let n=cn.indexOf(e),[r,i,a,o]=t.face,s=t.head,c=t.torso,l=t.joints,u=(e,t,r,i,a,o,s,c=!1)=>({kind:n,bone:(e=>O.indexOf(e))(e),m:Float64Array.of(t,0,0,a,0,r,0,o,0,0,i,s),hang:c});if(e===`phones`){let e=t.ear?.[0]??o-.022,n=(i-e+.003)/1.69;return u(`head`,$((t.ear?.[4]??U(s,o,1)+.008)-.005,.068,.093),n,.105,0,e+.42*n,(t.ear?.[1]??0)-.005)}if(Q.includes(e)||e===`agal`){let e=a+.022,t=U(s,e,2),n=U(s,e,5);return u(`head`,U(s,e,1)+.002,i-e,(n-t)/2+.003,0,e,(t+n)/2)}switch(e){case`glasses`:case`shades`:{let e=U(s,o-.004,3)-.007,n=$(Math.max(r/.0325,((t.ear?.[4]??.085)-.007)/.078),.94,1.11),i=$((t.ear?.[1]??e+.119)-e,.093,.153);return u(`head`,n,r/.0325,i/.119,0,o+.001,e)}case`studs`:{let e=t.ear??[o-.01,0,.03,.02,.09],n=e[0]-e[2]*.84;return u(`head`,U(s,n,1)+.009,1,1,0,n,e[1]-.008)}case`pack`:{let e=l.pit[1]-.035;return u(`chest`,.95,.95,.95,0,e,Math.max(U(c,e,4),U(c,e+.15,4))+.082)}case`sling`:{let e=l.hipR[1]-.02;return u(`pelvis`,1,1,1,U(c,e,2)+.035,e,.03)}case`cup`:return u(`gripR`,1,1,1,.004,-.047,-.078);default:return u(`gripL`,1,1,1,0,-.03,-.085,!0)}}new b.Matrix4,new b.Color(1,1,1);export{O as BONES,Q as HATS,cn as PROPS,tt as Rig,ln as fit};

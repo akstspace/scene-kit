@@ -5,6 +5,7 @@ import { fx } from './effects/controls'
 import { AO, AO_BLUR } from './effects/occlusion'
 import { BLOOM_DOWN, BLOOM_UP, BLOOM_COMPOSITE } from './effects/bloom'
 import { VOLUME } from './effects/volume'
+import { roadAir, type RoadEffects } from './effects/road'
 import { FOG } from './effects/fog'
 import type { Precipitation } from './effects/precipitation'
 import { GRADE, GRADE_CONSTANTS } from './effects/grade'
@@ -70,7 +71,7 @@ export class Pipeline {
   private beams = Array.from({ length: 4 }, () => new THREE.Vector4())
   private colours = this.beams.map(() => new THREE.Color())
   private shaft = pass({
-    ...this.depth, ...this.atmosphere, uSun: this.sunUv, uAspect: u(1), uVolume: fx.uVolume,
+    ...this.depth, ...this.atmosphere, ...roadAir, uRain: env.uRain, uSun: this.sunUv, uAspect: u(1), uVolume: fx.uVolume,
     uBeamPos: u(this.beams), uBeamCol: u(this.colours), uBeamCount: u(0),
   }, DEPTH + VOLUME)
   /** How bright the picture is on the whole, one pixel each, now and a frame ago */
@@ -107,6 +108,21 @@ ${FOG}
 ${GRADE}
 ${GRAIN}
 ${BLOOM_COMPOSITE}
+    // Bilateral upsampling avoids a bright fringe where the low-resolution
+    // shaft buffer straddles the umbrella, a bonnet or a passing pedestrian.
+    vec3 airAt(vec2 uv, float limit) {
+      ivec2 last = textureSize(tRays,0) - 1;
+      vec2 p = uv * vec2(last + 1) - .5, f = fract(p);
+      vec4 sum = vec4(0.);
+      for (int j=0;j<4;j++) {
+        ivec2 off = ivec2(j%2,j/2);
+        vec4 tap = texelFetch(tRays,clamp(ivec2(floor(p))+off,ivec2(0),last),0);
+        vec2 w = mix(1.-f,f,vec2(off));
+        float diff = abs(tap.a-limit)/(.1+.10*limit);
+        sum += vec4(tap.rgb,1.) * (w.x*w.y / (1. + diff*diff));
+      }
+      return sum.rgb / max(.002,sum.a);
+    }
     void main() {
       vec3 c = texture2D(tMap, vUv).rgb;
       if (uLens.y > 0.) c = focusImage(vUv, c);
@@ -125,7 +141,7 @@ ${BLOOM_COMPOSITE}
         vec4 drops = texture2D(tWeather, vUv);
         c = c * (1. - drops.a) + drops.rgb;
       }
-      if (uOn.z > 0.) c += texture2D(tRays, vUv).rgb;
+      if (uOn.z > 0.) c += airAt(vUv,length(viewAt(vUv)));
       if (uOn.y > 0.) c = bloomLight(c, texture2D(tGlow, vUv).rgb, uNight, uBloomStrength);
       c *= 1. + uNight * 1.3; // eyes adapt after dark
       // and in a shady street, though never all the way
@@ -198,11 +214,13 @@ ${BLOOM_COMPOSITE}
   }
 
   private toSun = new THREE.Vector3()
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, tier: Tier, sharp = 0, captureReady = false, rain?: Precipitation) {
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, tier: Tier, sharp = 0, captureReady = false, rain?: Precipitation, road?: RoadEffects) {
     const { gl } = this
     this.fit(tier)
     gl.setRenderTarget(this.main)
-    gl.render(scene, camera)
+    if (roadAir.uShadowN.value) renderCache(() => gl.render(scene, camera))
+    else gl.render(scene, camera)
+    road?.bindShadows()
 
     const auto = gl.autoClear, { w, h } = this
     gl.autoClear = false
@@ -242,7 +260,7 @@ ${BLOOM_COMPOSITE}
       this.draw(this.meter, b)
       this.seen = [b, a]
     }
-    const shafts = tier.shafts && fx.uVolume.value > 0 && fx.uFogDensity.value > 0
+    const shafts = tier.shafts && fx.uVolume.value > 0 && (fx.uFogDensity.value > 0 || env.uRain.value > 0)
     let rays = 0, n = 0
     if (shafts || rain) {
       scene.traverseVisible(o => {
@@ -260,7 +278,7 @@ ${BLOOM_COMPOSITE}
       if (s.z < -0.15) {
         this.sunUv.value.set(0.5 + s.x / -s.z / k / camera.aspect / 2, 0.5 + s.y / -s.z / k / 2, (1 - env.uNight.value) * Math.min(1, (-s.z - 0.15) * 3))
       }
-      if (n || this.sunUv.value.z > 0) {
+      if (n || roadAir.uCarN.value || this.sunUv.value.z > 0) {
         this.shaft.uniforms.uAspect.value = camera.aspect
         this.draw(this.shaft, this.rays)
         rays = 1

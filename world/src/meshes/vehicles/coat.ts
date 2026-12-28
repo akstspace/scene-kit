@@ -288,7 +288,7 @@ const LOOK = /* glsl */ `
   #endif
   if (uWetness > 0. && (paint || fx == -2 || fx == -6)) {
     // Fine rain beads break up the reflected sky. Resolve only those wider than a pixel.
-    float wet = fx == -6 ? uWetness : wetFace;
+    float wet = fx == -6 ? uWetness : max(wetFace, .63 * uWetness * uRain * smoothstep(-.4,.05,vOn.y));
     if (fx == -6) { cb *= 1. - .34 * wet; cRough = mix(cRough, max(.48, cRough - .22), wet); }
     else {
       vec2 tile = kp * vec2(135., 112.);
@@ -301,7 +301,8 @@ const LOOK = /* glsl */ `
       // beads are subpixel. The noise follows the panel and filters with distance.
       vec4 water = texture2D(uNoise, kp * .32 + cSeed);
       float drops = smoothstep(.55, .78, water.a) * (1. - smoothstep(.012, .05, cw));
-      wavy += (water.gb - .5) * (.022 + .26 * drops) * bend * coatDay;
+      float wetDetail = max(coatDay, uNight * uRain);
+      wavy += (water.gb - .5) * (.022 + .26 * drops) * bend * wetDetail;
       // The filtered speckle channel gives the height of coalesced drops.
       // Opposite edges tip the reflection in opposite directions. A broad
       // footprint averages the slopes away as the vehicle recedes.
@@ -309,7 +310,7 @@ const LOOK = /* glsl */ `
         vec2 uv = kp * .32 + cSeed;
         float dx = texture2D(uNoise, uv + vec2(1./256., 0.)).a - water.a;
         float dy = texture2D(uNoise, uv + vec2(0., 1./256.)).a - water.a;
-        wavy -= vec2(dx, dy) * drops * (.42 * bend * coatDay);
+        wavy -= vec2(dx, dy) * drops * (.42 * bend * wetDetail);
       }
       if (uRain > 0. && (lacquer || fx == -2)) {
         // The small beads stick. Streams descend in height, even on a raked
@@ -327,7 +328,7 @@ const LOOK = /* glsl */ `
         float flow = mix(run, water.r, smoothstep(.12, .8, vOn.y));
         float sheet = smoothstep(.3, .7, flow + .35 * (water.g - .5));
         waterCover = wet * mix(.35, 1., sheet) * (1. - .45 * drops);
-        rainRoughness = mix(.135, .065, sheet) + .06 * drops;
+        rainRoughness = mix(.135, .065, sheet) + (.06 + .15*uNight) * drops;
         cb *= 1. - .085 * waterCover;
       } else {
         cCoatR = mix(cCoatR, mix(.095, fx == -2 ? .045 : .06, coatDay), wet * .7);
@@ -401,10 +402,10 @@ coat.onBeforeCompile = (s, gl) => {
         // widely. Use the actual lens surface, independent of prism grooves.
         float lampCos = saturate(dot(nonPerturbedNormal, isOrthographic ? vec3(0., 0., 1.) : normalize(vViewPosition)));
         float spread = .35 + .65 * pow2(lampCos);
-        if (vBrake >= 0. && fx == -10) totalEmissiveRadiance += cb.r > cb.g * 7. ? cb * (.5 + lowBeam * 2.2 + vBrake * 9.) : cb.b > cb.r * .6 ? cb * (1.5 + uNight * 14.) * spread : vec3(0.);
-        else if (vBrake >= 0. && fx == -15) totalEmissiveRadiance += vec3(.9, .95, 1.) * lowBeam * 9. * (.12 + .88 * pow4(lampCos));
+        if (vBrake >= 0. && fx == -10) totalEmissiveRadiance += cb.r > cb.g * 7. ? cb * (.5 + lowBeam * 6. + vBrake * 12.) : cb.b > cb.r * .6 ? cb * (1.5 + uNight * 14.) * spread : vec3(0.);
+        else if (vBrake >= 0. && fx == -15) totalEmissiveRadiance += vec3(.9, .95, 1.) * lowBeam * 28. * (.12 + .88 * pow4(lampCos));
         else if (vBrake >= 0. && (fx == -3 || fx == -12)) {
-          if (cb.r > cb.g * 7. && vOp.z > 0.) totalEmissiveRadiance += cb * (lowBeam * 1.6 + vBrake * 7.);
+          if (cb.r > cb.g * 7. && vOp.z > 0.) totalEmissiveRadiance += cb * (lowBeam * 7. + vBrake * 12.);
           if (cb.b > cb.r * .6 && vOp.z < 0.) totalEmissiveRadiance += cb * lowBeam * 12. * spread;
         }
       #endif
@@ -505,6 +506,27 @@ coat.onBeforeCompile = (s, gl) => {
         float visibility = computeSpecularOcclusion(saturate(dot(geometryNormal, geometryViewDir)), saturate(cShade), material.roughness);
         specAO = mix(specAO, visibility, finish);
       }
+      #if NUM_POINT_LIGHTS > 0
+        // Broad return from wet paving. Sample the lamp field beside this
+        // panel, below the car, so a hot pool can reveal the shaded wheel
+        // and door without raising the exposure of the entire street.
+        if (uNight * uWetness > .001 && fx != -8 && fx != -2 && vPose.z > -.5) {
+          vec3 up = viewMatrix[1].xyz;
+          float facingGround = clamp(.57 - .56 * dot(geometryNormal,up),0.,1.);
+          vec3 patchAt = geometryPosition - up * max(.05,vOp.y) + geometryNormal * .52;
+          vec3 fill = vec3(0.);
+          for (int j=0; j<NUM_POINT_LIGHTS; ++j) {
+            vec3 delta = pointLights[j].position - patchAt;
+            float d = max(.5,length(delta));
+            float flux = getDistanceAttenuation(d,pointLights[j].distance,pointLights[j].decay);
+            fill += pointLights[j].color * flux * saturate(dot(delta,up)/d);
+          }
+          float exposed = smoothstep(.005,.25,vOp.y) * (1.-smoothstep(.85,2.1,vOp.y));
+          vec3 bounce = fill * (uNight * uWetness * facingGround * exposed * .16);
+          reflectedLight.indirectDiffuse += bounce * BRDF_Lambert(material.diffuseColor);
+          reflectedLight.indirectSpecular += bounce * (.28 * material.specularColor + vec3(.022 * cCoat));
+        }
+      #endif
       reflectedLight.indirectDiffuse *= diffuseAO; reflectedLight.indirectSpecular *= specAO; clearcoatSpecularIndirect *= cShade;
       if (paint) { float cut = smoothstep(0., .75, cShade); reflectedLight.directDiffuse *= cut; reflectedLight.directSpecular *= cut; clearcoatSpecularDirect *= cut; }`)
     .replace('#include <opaque_fragment>', `${THREE.ShaderChunk.opaque_fragment.split('#ifdef USE_FOG')[0]}

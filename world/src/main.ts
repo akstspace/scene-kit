@@ -32,6 +32,7 @@ import { configureEffects, effectValue, filmLighting, fx as lighting, type Effec
 import { locationLight, type LocationLight } from './effects/location'
 import { AutoProbe } from './effects/auto-probe'
 import { Precipitation } from './effects/precipitation'
+import { RoadEffects, roadAir } from './effects/road'
 import { prepareSunAtlas, ShadowCache } from './effects/shadow-cache'
 import { PlanarSurface } from './effects/planar'
 import { ReflectionProbe } from './effects/reflections'
@@ -92,6 +93,8 @@ const sky = new Sky(scene, tier.shadow)
 const staticShadows = new ShadowCache()
 renderer.domElement.addEventListener('webglcontextrestored',staticShadows.reset)
 const pipeline = new Pipeline(renderer, film, studio), lamps = new LampLights()
+const road = renderCache(() => new RoadEffects())
+scene.add(road.group)
 let mirror: Mirror | null = null, roadMirror: Mirror | null = null
 let waterX = Infinity, waterZ = Infinity
 const receivers = new Set<PlanarSurface>()
@@ -570,6 +573,8 @@ function tick(ms: number, draw = true, filmTime?: number) {
     if (film) flushSheet()
     renderer.info.reset()
     world?.culling.reset()
+    road.update(scene, camera, sky.night, env.uWetness.value, studio || !world ? () => 0 : world.level,
+      tier.shafts ? 4 : quality === 'medium' ? 2 : 0, !indoor)
     // The local reflection cube can see the canal too. Generate the current
     // surface before the first capture, even immediately after a camera cut.
     if (wet) stir(renderer)
@@ -578,7 +583,7 @@ function tick(ms: number, draw = true, filmTime?: number) {
       // and miss the first cascade of shadows. Prime the actual colour/depth
       // targets before baking. This draws the same pose without advancing
       // the film, and the preview cannot lock the exposure meter.
-      pipeline.render(scene, camera, tier, 0, false)
+      pipeline.render(scene, camera, tier, 0, false, undefined, road)
     }
     // Drawing every shadow again costs up to a third of a frame. Every other one will do, except while the view swings round.
     const swing = Math.abs(Math.sin((facing - shadeFacing) / 2)) > 0.012 || Math.hypot(pose.x - shadeX, pose.z - shadeZ) > 0.6
@@ -591,8 +596,9 @@ function tick(ms: number, draw = true, filmTime?: number) {
       renderer.shadowMap.needsUpdate = !staticShadows.canReuse(scene,camera,sky.sun)
     } else staticShadows.reset()
     const wetRoad = !studio && world && env.uWetness.value > 0 && quality !== 'low'
+    if (roadAir.uShadowN.value) renderer.shadowMap.needsUpdate = true
     if (film && (probe || reflection > 0 || receivers.size || wetRoad || (wet && tier.mirror))) {
-      prepareSunAtlas(renderer, scene, camera, sky.sun)
+      renderCache(() => prepareSunAtlas(renderer, scene, camera, sky.sun, road.lamps))
     }
     autoProbe.update(renderer, scene, camera, filmTime ?? now, reflection, film, !indoor)
     if (probe) probe.update(renderer, scene, camera, probePoint, probeStrength, probeSubject)
@@ -607,15 +613,15 @@ function tick(ms: number, draw = true, filmTime?: number) {
     } else if (roadMirror) { roadMirror.dispose(); roadMirror = null }
     // Keep falling particles out of the depth, shadow and reflection passes.
     let drops: Precipitation | undefined
-    if (!indoor && weather && (weather.rain || weather.snow || weather.hail)) {
+    if (!indoor && weather && (weather.rain || weather.snow || weather.hail || road.contacts.length)) {
       const state = weather
       drops = renderCache(() => {
         const field = precipitation ??= new Precipitation(new THREE.Scene())
-        field.update(camera, env.uTime.value, state)
+        field.update(camera, env.uTime.value, state, road.contacts)
         return field
       })
     }
-    pipeline.render(scene, camera, tier, scale < 1 ? 0.12 : 0, manual && landed, drops)
+    pipeline.render(scene, camera, tier, scale < 1 ? 0.12 : 0, manual && landed, drops, road)
   } catch (error) {
     staticShadows.reset()
     throw error
@@ -747,6 +753,7 @@ function hud(ms: number, pose: Pose, distance: number) {
   if (debug && at) void start(at)
   if (!film) requestAnimationFrame((t) => { last = t; requestAnimationFrame(frame) })
   if (debug) Object.assign(window, { gt: {
+    roadEffects: () => ({ lights:roadAir.uCarN.value, shadows:roadAir.uShadowN.value, wheels:road.contacts.length }),
     get culling() { return world?.culling },
     prepareProps: studio ? prepareProps : undefined,
     attachLamp(id: LampId, object: THREE.Object3D) {
