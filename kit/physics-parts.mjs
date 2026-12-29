@@ -354,6 +354,7 @@ function landmark(id, parts) {
 
 function layout({ id = '', kind }, parts) {
   if (parts.length === 1) {
+    if (kind === 'landmark') return [part('base')]
     if (kind === 'plant') return [part('foliage')]
     if (kind === 'street' || kind === 'model') {
       const role = { 'bin-mesh': 'bin', 'uplight-palm': 'lamp', 'utility-box': 'cabinet', 'crate-chest': 'crate',

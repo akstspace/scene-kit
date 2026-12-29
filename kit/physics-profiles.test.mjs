@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { physicsProfile } from './physics-profiles.mjs'
+import { contacts } from './library/destination-contacts.mjs'
 
 const catalog = JSON.parse(readFileSync(new URL('./library/index.json', import.meta.url)))
 const entries = new Map(catalog.map(e => [e.id, e]))
@@ -21,7 +22,7 @@ function valid(p, id) {
 }
 
 test('all catalog IDs have authored profiles independent of custom volume estimates', () => {
-  assert.equal(entries.size, 386)
+  assert.equal(entries.size, 386+Object.keys(contacts).length)
   assert.equal(entries.size, catalog.length)
   for (const entry of catalog) {
     const { id } = entry, p = physicsProfile(entry)

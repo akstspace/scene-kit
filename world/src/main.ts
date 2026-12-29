@@ -904,7 +904,7 @@ function hud(ms: number, pose: Pose, distance: number) {
         lamps.attach(object, [{ x, y, z, color:0xffc27a, power:.82 }])
       })
     },
-    surfaceInputs: { noise: env.uNoise, wetness: env.uWetness, night: env.uNight, snowCover: env.uSnowCover,
+    surfaceInputs: { noise: env.uNoise, wetness: env.uWetness, night: env.uNight, snowCover: env.uSnowCover, time: env.uTime,
       guard: guardMap, guardShader: GUARD,
       anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) },
     chamfer,

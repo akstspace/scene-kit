@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 
@@ -89,5 +90,16 @@ const pictures = (): Plugin => {
   }
 }
 
+// Node tests need the same texture names as the renderer. Resolve them to
+// real local URLs instead of duplicating every WebP as base64 in each worker.
+// Production pack contents are checked byte for byte by verify-pictures.mjs.
+const testPictures = (): Plugin => ({
+  name: 'local-test-pictures', enforce: 'pre', apply: 'serve',
+  load(id) {
+    const path = /^(.*\.webp)\?inline$/.exec(id)?.[1]
+    if (path && existsSync(path)) return `export default ${JSON.stringify(pathToFileURL(path).href)}`
+  },
+})
+
 // One HTML file plus the packs folder: works from any static host and when opened from disk (browsers refuse module workers there, hence iife).
-export default defineConfig({ plugins: [pictures(), viteSingleFile(), packs()], build: { target: 'es2022', chunkSizeWarningLimit: 40000 }, worker: { format: 'iife' }, server: { hmr: false } })
+export default defineConfig({ plugins: [pictures(), viteSingleFile(), packs(), process.env.VITEST && process.env.KIT_TEST_LOCAL_URLS === '1' && testPictures()], build: { target: 'es2022', chunkSizeWarningLimit: 40000 }, worker: { format: 'iife' }, server: { hmr: false } })

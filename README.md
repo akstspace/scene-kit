@@ -44,6 +44,23 @@ Use `weather:'rainy'` on an outdoor shot. Add `weatherSound:.45` for matching am
 
 Scene Kit builds viaducts, rail cuttings, stations and tunnels where the map provides suitable rail tags. Eligible metro tracks run three-car trains with seeded departures and station stops. Track types, stations and trains appear on the explorer minimap; press **M** near a platform or tunnel to look around. The explorer's **Weather** control also works there. [Metro filming controls and map limitations](skills/story-3d-video/references/api.md#mapped-metro)
 
+Closed metro routes run continuous laps as long as the complete loop is loaded. On mapped streets, fuel points with room for a forecourt get pump islands and a canopy. Airport runways and taxiways use a separate pavement layer, so cars never route along a runway centreline.
+
+### Destinations
+
+`node kit/kit.mjs destinations` lists 218 mapped sights. Filter by subject or country, for example `destinations waterfall` or `destinations airport --where india`. The 110 landscapes include Everest, the Grand Canyon, Jog Falls, the Great Barrier Reef and the Sahara. The ten airport scenes include a terminal, jet bridges, a parked airliner and ground equipment.
+
+```js
+export default {
+  place: 'mount-everest', hour: 9, crowd: 0, traffic: 0,
+  shots: [{ id: 'summit', min: 5, frame(S, t) { S.vista('mount-everest', t * 1.5) } }],
+}
+```
+
+`S.vista(id, angle = 0, zoom = 1)` frames the mapped model from its suggested viewpoint. Pass a placed object instead for an offline studio shot, e.g. `const pump = S.put('petrol-pump', 4, 0, {turn:180})` then `S.vista(pump)`. The other portable transport assets are `petrol-canopy`, `petrol-station`, `airport-terminal`, `airport-control-tower` and `passenger-jet`.
+
+Natural sites are hand-shaped reliefs up to about 200 m across, with compressed distances and elevations. Airport scenes depict selected exterior features. Locations and bearings are approximate. The surrounding terrain stays flat, water and waterfall textures move with the film clock over fixed geometry, and the aircraft models have no flight dynamics. Mapped scenes require map tiles; the models and thumbnails work offline.
+
 For [stereo vehicle sounds](skills/vehicle-audio/SKILL.md), set `vehicleSound:true` on a film or shot. The [bundled AI-generated effects](kit/library/vehicle-audio/index.json) cover 45 road vehicles, 22 boats, 12 horn or bell types and two metro environments. The listener follows the camera by default. Use `S.listenTo(actor)` to hear a pass from the pavement. Set `trafficHorns:false` to keep only the horns you cue with `S.horn`. Vehicle audio stays off unless enabled.
 
 ## Agent skills
@@ -52,7 +69,7 @@ For [stereo vehicle sounds](skills/vehicle-audio/SKILL.md), set `vehicleSound:tr
 | --- | --- |
 | `skills/story-3d-video` | Films: streets anywhere in the world or a studio, wide, vertical, square |
 | [`skills/vehicle-audio`](skills/vehicle-audio/SKILL.md) | Stereo road, boat and metro sounds, automatic traffic horns and timed cues |
-| `skills/3d-assets` | Finding things: 386 models, including 100 landmarks, and 12 materials on this computer, searched with plain words |
+| `skills/3d-assets` | Finding things: 512 models, including 226 landmark recipes, and 12 materials on this computer, searched with plain words |
 | `skills/3d-characters` | People who stay the same in every shot and every film |
 | `skills/3d-retexture` | New surfaces, logos and paint jobs for existing models |
 
@@ -69,10 +86,12 @@ npm run build                         # type checks, renderer tests, stage and b
 node tools/verify-pictures.mjs         # compare built textures against their source
 ```
 
+On memory-constrained machines, `KIT_TEST_LOCAL_URLS=1 npm run build` makes the Node renderer tests resolve WebP imports as local file URLs. This avoids copying the encoded images into every test worker. The production build still includes the full texture packs; run `node tools/verify-pictures.mjs` to verify them.
+
 - `kit/`: the command, the director that runs in the page, search, checker, renderer. `kit/library/`: indexes and thumbnails
 - `world/`: renderer source. `stage/`: built renderer. `models/`, `materials/`: library assets. `characters/`: fictional starter cast.
-- `tools/build-library.mjs`: measure and photograph the stage's things again; names are in `tools/words.txt`
-- `tools/landmarks/`: offline recipes and shared textures. Keep these with the kit. The local server builds self-contained GLBs when requested, retaining up to 32 MiB for reuse. `node tools/landmarks/make.mjs tokyo-tower` exports a GLB to `models/landmarks/` for use in other software. Omit the ID to export all 100. To change the map after editing recipes run `node tools/landmarks/make.mjs --survey`, then `tools/build-stage.sh` and `node tools/build-library.mjs --only <id>`.
+- `tools/build-library.mjs`: measure and photograph the stage's assets. Names come from `tools/words.txt` and the destination recipes.
+- `tools/landmarks/`: offline recipes and shared textures. Keep these with the kit. The local server builds self-contained GLBs when requested, retaining up to 32 MiB for reuse. `node tools/landmarks/make.mjs tokyo-tower` exports a GLB to `models/landmarks/` for use in other software. Omit the ID to export all 226. To update placement run `node tools/landmarks/make.mjs --survey`, then `npm run build`. After editing destinations run `node tools/landmarks/catalog.mjs` for measurements and contact shapes, and `node tools/landmarks/gallery.mjs kit/library/thumbs [id ...]` for the catalogue views.
 - `tools/asset-review.mjs`: capture lit studio contact sheets and framing checks in an output directory. For a small review use `node tools/asset-review.mjs --only sedan,crates,tree:oak --out out/review`.
 - `kit/physics.mjs`: automatic per-shot physics for placed assets and actors. The local stage loads the pinned [Rapier 3D](https://rapier.rs/) WebAssembly module on demand. After updating, refresh dependencies with `npm ci`.
 - `tools/physics-review.mjs`: run a collision twice in the stage, compare simulation results with and without skipped draws, and save sample frames for inspection.

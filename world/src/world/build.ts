@@ -3,6 +3,7 @@ import { PbfReader } from 'pbf'
 import { dress } from './details'
 import type { Country, Hood, WallChoice } from './looks/types'
 import type { TreeId } from '../meshes/ids'
+import { stationProfileFor } from '../meshes/metro-station-profile'
 import { Hollow, Kerbs, corners, type Arm } from './kerbs'
 import { habitsOf } from './looks/habits'
 import { BARE, KERBS, PLANTED } from './looks/shared'
@@ -20,6 +21,7 @@ import {
   reverseRing, rgb, ringArea, segDist, shade, type RGB, type Ring, SQUARES
 } from './shapes'
 import { marksOn } from './landmarks'
+import { airfield, forecourts } from './transport'
 import { clipRailTile, railWorks, stationSites } from './rail-works'
 import { Cls, type Atlas, type ChunkData, type DetailData, type Sign, type SmallWork, type Wet } from './types'
 
@@ -31,9 +33,11 @@ export interface ParsedTile {
   tx: number; ty: number
   buildings: (Poly & { home: number })[]
   cover: Poly[]; use: Poly[]; water: Poly[]; bridges: Poly[]; plazas: Poly[]
-  roads: Line[]; rails: Line[]; names: Line[]; streams: Line[]
+  roads: Line[]; rails: Line[]; names: Line[]; streams: Line[]; airways: Line[]
   pois: Pt[]
-  /** Famous buildings with a model of their own: outlines nobody can walk through */ marks: Ring[]
+  /** Model footprints. Keep decoration out of the cleared area, but only
+   * the solid parts block movement (e.g. jet wheels, not the entire apron). */
+  marks: Ring[]; clear: ReturnType<typeof marksOn>
   /** Around them nothing modern stands */ quiet: { x: number; y: number; r: number; stone?: number }[]
   /** The way most streets run here (or cross each other), as an angle within a quarter turn */ grain: number
 }
@@ -60,8 +64,8 @@ export const hash = (a: number, b = 0, c = 0) => {
 
 export function parseTile(buf: ArrayBuffer, tx: number, ty: number, unit: number): ParsedTile {
   const vt = new VectorTile(new PbfReader(new Uint8Array(buf)))
-  const t: ParsedTile = { tx, ty, buildings: [], cover: [], use: [], water: [], bridges: [], plazas: [], roads: [], rails: [], names: [], streams: [], pois: [], marks: [], quiet: [], grain: 0 }
   const marks = marksOn(tx, ty, EXT)
+  const t: ParsedTile = { tx, ty, buildings: [], cover: [], use: [], water: [], bridges: [], plazas: [], roads: [], rails: [], airways: [], names: [], streams: [], pois: [], marks: [], clear:marks, quiet: [], grain: 0 }
   t.marks = marks.flatMap((q) => q.solid)
   t.quiet = marks.filter((q) => q.quiet).map((q) => ({ x: q.x, y: q.y, r: q.quiet, stone: q.stone }))
   const each = (name: string, fn: (type: number, geom: { x: number; y: number }[][], p: Props) => void) => {
@@ -100,6 +104,10 @@ export function parseTile(buf: ArrayBuffer, tx: number, ty: number, unit: number
   }
   each('landcover', (type, g, p) => { if (type === 3) polys(g, p, t.cover) })
   each('landuse', (type, g, p) => { if (type === 3) polys(g, p, t.use) })
+  each('aeroway', (type,g,p) => {
+    if(type===2)lines(g,p,t.airways)
+    if(type===3 && ['runway','taxiway','apron','helipad'].includes(String(p.class)))polys(g,p,t.use)
+  })
   each('water', (type, g, p) => { if (type === 3 && p.brunnel !== 'tunnel') polys(g, p, t.water) })
   each('waterway', (type, g, p) => { if (type === 2 && p.brunnel !== 'tunnel') lines(g, p, t.streams) })
   const railSource: { pts: number[]; p: Props }[] = []
@@ -287,6 +295,7 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
   /* --- buildings --- */
   const stationContext = stationSites(t.rails, t.pois, M, size, 45)
   const stations = stationContext.filter(s=>s.x>=0 && s.z>=0 && s.x<size && s.z<size)
+  for (const s of stations) if (s.y >= 0) s.baySpacing = stationProfileFor(country.code, country.region).baySpacing
   // Replace only the generic mapped shell containing an elevated station.
   // A station underground can share its footprint with an unrelated building.
   const mine = t.buildings.filter(b => b.home === sx + 4 * sy && !stationContext.some(s => s.y>0 &&
@@ -581,6 +590,8 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
       case 'playground': return [rgb(0xb49a70), Kind.Sand]
       case 'cemetery': return [rgb(0x6d8a52), Kind.Grass]
       case 'railway': return [rgb(0x857d73), Kind.Ballast]
+      case 'runway': return [rgb(0x535354), Kind.Asphalt]
+      case 'taxiway': case 'apron': case 'helipad': return [rgb(0x99978f), Kind.ConcreteRoad]
     }
     return null
   })
@@ -776,6 +787,7 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
     }
   }
 
+  airfield(t.airways, M, size, road, marks)
   cells.flat(walk, soft); cells.flat(road, soft); cells.flat(low, () => Cell.Low)
   for (const r of t.marks) { const q = clipRing(r, X0 - 40, Y0 - 40, X1 + 40, Y1 + 40); if (q.length >= 6) solidRings.push([M(q)]) }
   for (const r of solidRings) cells.poly(r, Cell.Solid)
@@ -787,10 +799,17 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
     }
     return true
   }, stationContext)
+  const reserved=(x:number,z:number)=>t.clear.some(q=>q.clears(X0+x/unit,Y0+z/unit))
+  const fuel=forecourts(pois,M,size,grid,(x,z)=>{
+    const cell=cellAt(x,z)
+    return cell!==Cell.Grass && cell!==Cell.Open || reserved(x,z) || insideBuilding(x,z) || inWater(x,z) || nearRoad(x,z,.2)
+      || rail.rails.some(l=>l.level==='surface' && l.points.some((v,i,p)=>i%3===0 && i+5<p.length && segDist(x,z,v,p[i+2],p[i+3],p[i+5]).d<3))
+  },cells,road,marks,misc,signs,left?0x136483:0xad3627)
 
   /* --- walled plots where the map leaves a street without anything beside it --- */
   const known = [...t.cover.filter((c) => c.p.class !== 'grass' || OPEN.has(String(c.p.subclass))), ...t.use.filter((u) => OPEN.has(String(u.p.class)))].filter((p) => inChunk(p.box, PAD))
   const taken = (x: number, z: number) => {
+    if(reserved(x,z) || fuel.some(p=>Math.hypot(x-p.x,z-p.z)<7))return true
     const c = x < 0 || z < 0 || x >= size || z >= size ? Cell.Grass : cellAt(x, z) & 7
     if (c === Cell.Solid || c === Cell.Water || nearRoad(x, z, 0.6)) return true
     const px = X0 + x / unit, py = Y0 + z / unit
@@ -941,10 +960,21 @@ function build(t: ParsedTile, sx: number, sy: number, { unit, lat, iso, country,
     for (let i = 0; i + 3 < p.length; i += 2) nameSegs.push(p[i], p[i + 1], p[i + 2], p[i + 3], k)
   }
 
+  const props=[...placed, ...things.done(), ...maybe.done(true)]
+  if(t.clear.length || fuel.length)for(const p of props) {
+    const a=p.list
+    let keep=0
+    for(let i=0;i<a.length;i+=5) {
+      if(reserved(a[i],a[i+1]) || fuel.some(s=>Math.hypot(a[i]-s.x,a[i+1]-s.z)<6.3))continue
+      if(keep!==i)a.copyWithin(keep,i,i+5)
+      keep+=5
+    }
+    if(keep<a.length)p.list=a.slice(0,keep)
+  }
   return {
     size, apron: apron.done(), cover: cover.done(), water: water.done(), walk: walk.done(), road: road.done(), marks: marks.done(), low: low.done(), lowMarks: lowMarks.done(), kerbs: kerbs.done(), litter: ground,
     ...rail, stations, misc: misc.solid(), buildings: fac.facades(), small: work, walls: new Float32Array(sight), buildingCount: mine.length,
-    placed: [...placed, ...things.done(), ...maybe.done(true)],
+    placed: props.filter(p=>p.list.length),
     quay: buildShore(edgeList, { seed: hash(t.tx * 4 + sx, t.ty * 4 + sy), natural: false, inWater, covered, spans, ...shore }),
     bank: buildShore(bankList, { seed: hash(t.tx * 4 + sx, t.ty * 4 + sy, 2), natural: true, inWater, covered, ...shore }),
     pools, wet, signs, segs: new Float32Array(segs), nameSegs: new Float32Array(nameSegs), names, cells: cells.d,
@@ -994,7 +1024,7 @@ export function buildDetail(els: OsmEl[], t: ParsedTile, dx: number, dy: number,
   const tree = (x: number, z: number, scale: number, k: Record<string, string>, h: number) => { out.add(`tree:${treeFor(k, country, h)}`, x, z, h * 6.28, scale, (h * 7.7) % 1); trees++ }
   const marks = new FlatBuilder(), lowMarks = new FlatBuilder(), bar = new SolidBuilder()
   const S = 2048 * unit
-  const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < S && z < S
+  const inside = (x: number, z: number) => x >= 0 && z >= 0 && x < S && z < S && !t.clear.some(q=>q.clears(X0+x/unit,Y0+z/unit))
   const WALL = rgb(0x9c8f7f), FENCE = rgb(0x5c5a52)
   for (const e of els) {
     const k = e.tags

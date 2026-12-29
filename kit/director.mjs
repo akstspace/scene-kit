@@ -70,6 +70,7 @@ export class Set {
     Object.assign(this.T, { Group: find((o) => o.type === 'Group').constructor, Inst: inst.constructor, InstAttr: inst.instanceMatrix.constructor, Color: std.material.color.constructor })
     // A tall picture shows less to the sides: words are larger against its width, and lenses wider.
     this.tall = innerHeight > innerWidth
+    this.aspect = innerWidth / innerHeight
     document.documentElement.style.setProperty('--u', this.tall ? '1.75vw' : '1vw')
     document.body.classList.add('bare')
     const s = document.createElement('style'); s.textContent = CSS; document.head.append(s)
@@ -107,6 +108,41 @@ export class Set {
   }
   /** A famous building that is near: S.orbit(S.sight('taj-mahal'), 15, 200, 2) looks at it 15 degrees off its front from 200 m. `.room` is a distance from which all of it is in the picture. */
   sight(id) { const t = this.sights.find((q) => q.id === id || !id); if (!t) throw new Error(`${id ?? 'No landmark'} is not near this place. Near: ${this.sights.map((q) => q.id).join(', ') || 'none'}`); return t }
+  /** Frame a landmark or a placed model from its suggested viewpoint. Angle
+   * is an extra orbit in degrees; zoom > 1 brings the camera closer. */
+  vista(target, angle = 0, zoom = 1) {
+    if (!Number.isFinite(angle) || !(Number.isFinite(zoom) && zoom > 0)) throw new RangeError('vista expects an angle and a positive zoom')
+    const t = typeof target === 'string' ? this.sight(target) : target
+    const entry=this.library.get(t.id)
+    const { angle: start = 15, elevation = 14 } = entry?.view ?? {}
+    const [w,h,d] = t.size, pitch=elevation*Math.PI/180
+    const heading=t.turn===undefined?t.heading:this.o.h+t.turn*Math.PI/180
+    const a=(start+angle)*Math.PI/180, yaw=heading+a, ce=Math.cos(pitch), se=Math.sin(pitch)
+    const fit=t.vistaGeometry, k=t.scale??1, ahead=(fit?.center.z??entry?.view?.ahead??0)*k
+    const right=-(fit?.center.x??0)*k, y=fit?t.y+fit.center.y*k:t.middle
+    const x=t.x+Math.sin(heading)*ahead+Math.cos(heading)*right
+    const z=t.z-Math.cos(heading)*ahead+Math.sin(heading)*right
+    // Fit the projected silhouette, including near wingtips and wide shores.
+    // Use the same vertical field as shoot(), including its portrait lens.
+    const aspect=this.aspect??16/9, slope=.88*Math.tan(23*Math.PI/180)*(this.tall?1.6:1)
+    let reach
+    if(fit) {
+      const ca=Math.cos(a), sa=Math.sin(a), c=fit.center
+      let distance=0
+      for(const p of fit.positions)for(let i=0;i<p.count;i++) {
+        const u=p.getX(i)-c.x, v=p.getY(i)-c.y, w=p.getZ(i)-c.z
+        const near=ca*w-sa*u, side=ca*u+sa*w
+        distance=Math.max(distance,ce*near+se*v+Math.max(Math.abs(side)/aspect,Math.abs(ce*v-se*near))/slope)
+      }
+      reach=distance*k
+    } else {
+      const span=Math.hypot(w,d)
+      reach=(span*ce+h*se+Math.max(span/aspect,h*ce+span*se)/slope)/2
+    }
+    reach=Math.max(.5,reach)/zoom
+    const far=reach*ce
+    this.shoot({x:x+Math.sin(yaw)*far,y:y+reach*se,z:z-Math.cos(yaw)*far}, {x,y,z},46)
+  }
   /** Scripts can await imported clips before deciding which objects to hold or simulate. */
   async ready() { while (this.waiting.length) await Promise.all(this.waiting.splice(0)) }
   async finishSetup() {
@@ -762,6 +798,13 @@ class Model extends Thing {
       scene.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(scene), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3())
       const k = tall ? tall / size.y : 1
+      // Destination GLBs have one untransformed mesh and retain their map
+      // origin. Read its existing buffers directly, with no vertex copies.
+      if (known?.view && known.origin) {
+        const positions=[]
+        scene.traverse(o=>{if(o.isMesh)positions.push(o.geometry.attributes.position)})
+        this.vistaGeometry={center:c,positions}
+      }
       if (known) prepareSurfaces(scene, known, k * this.scale, gt.surfaceInputs, surfaceSeed, this.scale)
       if (soft && known?.kind === 'animal' && animations.length) {
         // Fit all shared edges before rebuilding the welded normals.

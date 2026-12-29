@@ -1,3 +1,5 @@
+import { contacts } from './library/destination-contacts.mjs'
+
 // Effective dry contact coefficients for whole assemblies: Coulomb friction and
 // normal restitution. A sheet-metal shell loses more energy than solid iron.
 const surface = (material, friction, restitution) => ({ material, friction, restitution })
@@ -448,6 +450,9 @@ const profiles = {
   'hassan-ii-mosque': fixed(stone, 360e6, 'fracture', 22e6),
   'kenyatta-convention-centre': fixed(stone, 69e6, 'fracture', 12e6),
   'auckland-sky-tower': fixed(stone, 21e6, 'fracture', 8.4e6),
+}
+for (const [id,{mass,material}] of Object.entries(contacts)) {
+  profiles[id]=material==='metal' ? fixed(steel,mass,'dent',mass*1.6) : fixed(stone,mass,'fracture',mass*2.7)
 }
 
 const people = new Set(['person', 'people', 'human', 'actor', 'character'])

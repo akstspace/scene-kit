@@ -12,7 +12,9 @@ it('routes every catalog asset through a supported rendering family', () => {
     street:[...LAMPS, ...BENCHES, ...BINS, ...SIGNALS, ...STOPS, ...LOCALS],
     vehicle:VEHICLES, boat:BOATS, plant:PLANTS, tree:TREES.map(id => `tree:${id}`), animal:ANIMALS,
   }
-  expect(new Set(catalog.map(asset => asset.id)).size).toBe(386)
+  expect(new Set(catalog.map(asset => asset.id)).size).toBe(catalog.length)
+  expect(catalog.filter(asset => asset.kind !== 'landmark')).toHaveLength(286)
+  expect(catalog.filter(asset => asset.kind === 'landmark').length).toBeGreaterThanOrEqual(200)
   for (const asset of catalog) {
     if ('file' in asset) {
       expect(['model','landmark','animal']).toContain(asset.kind)

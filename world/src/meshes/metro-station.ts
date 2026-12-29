@@ -32,7 +32,7 @@ export function metroStation(site: MetroStation, country = '', region = '', prof
       default: return 4.93+r*Math.sin(t*Math.PI*2/3)
     }
   }
-  const bay=prof.baySpacing, bays=Math.max(3,Math.ceil(32/bay))
+  const bay=prof.baySpacing, bays=Math.floor(30/bay)
   for(const s of sides) {
     const side=s*outer, mid=s*(edge+outer)/2
     // Platform slab, polished stone panels, service duct, warning line and tactile studs.
@@ -75,31 +75,39 @@ export function metroStation(site: MetroStation, country = '', region = '', prof
       lights.box(.10,.038,1.32,.014,buff,mid,4.65,dz)
       if(i%2===0)lampLocations.push(new THREE.Vector3(mid,4.56,dz))
       if(i===-3 || i===3 || i===-1 || i===1) {
-        const seat=s*(outer-.74)
+        // Put benches in the open part of the bay, clear of the support and drain.
+        const seat=s*(outer-.74), seatZ=dz-Math.sign(i)*bay*.5
         if(prof.benchStyle==='perch') {
-          fixtures.box(.3,.07,1.72,.03,steel,seat,1.34,dz)
-          fixtures.box(.34,.05,1.72,.02,steel,seat+s*.06,1.72,dz,0,0,-s*.5)
-          for(const q of [-.7,.7]) fixtures.rod([seat+s*.1,1,dz+q],[seat+s*.1,1.32,dz+q],.04,steel,8)
+          fixtures.box(.3,.07,1.72,.03,steel,seat,1.34,seatZ)
+          fixtures.box(.34,.05,1.72,.02,steel,seat+s*.06,1.72,seatZ,0,0,-s*.5)
+          for(const q of [-.7,.7]) fixtures.rod([seat+s*.1,1,seatZ+q],[seat+s*.1,1.72,seatZ+q],.04,steel,8)
         } else if(prof.benchStyle==='moulded') {
-          fixtures.box(.52,.09,1.72,.045,roof,seat,1.42,dz)
-          fixtures.box(.07,.52,1.72,.045,roof,seat+s*.26,1.68,dz,0,0,-s*.16)
-          for(const q of [-.68,.68]) fixtures.box(.4,.42,.07,.03,fascia,seat,1.2,dz+q)
+          fixtures.box(.52,.09,1.72,.045,roof,seat,1.42,seatZ)
+          fixtures.box(.07,.52,1.72,.045,roof,seat+s*.26,1.68,seatZ,0,0,-s*.16)
+          for(const q of [-.68,.68]) fixtures.box(.4,.42,.07,.03,fascia,seat,1.2,seatZ+q)
         } else {
           for(let q=-1;q<=1;q++) {
-            fixtures.box(.49,.062,.51,.027,roof,seat,1.45,dz+q*.56)
-            fixtures.box(.055,.41,.51,.026,roof,seat+s*.234,1.66,dz+q*.56,0,0,-s*.18)
-            if(q!==0)fixtures.rod([seat,1,dz+.56*q],[seat,1.45,dz+.56*q],.044,dark,8)
+            fixtures.box(.49,.062,.51,.027,roof,seat,1.45,seatZ+q*.56)
+            fixtures.box(.055,.41,.51,.026,roof,seat+s*.234,1.66,seatZ+q*.56,0,0,-s*.18)
+            if(q!==0)fixtures.rod([seat,1,seatZ+.56*q],[seat,1.45,seatZ+.56*q],.044,dark,8)
           }
         }
-        fixtures.box(.39,.89,.34,.026,fascia,seat,1.45,dz+1.54)
+        fixtures.box(.10,.09,1.54,.014,dark,seat,1.36,seatZ)
+        fixtures.box(.39,.89,.34,.026,fascia,seat,1.45,seatZ+1.33)
+        fixtures.box(.41,.058,.36,.016,steel,seat,1.9,seatZ+1.33)
+        fixtures.box(.02,.15,.23,.008,dark,seat-s*.196,1.75,seatZ+1.33)
       }
       if(i%3===0) {
         const boardZ=dz+.17
-        boards.box(1.82,.52,.108,.022,{color:0x151f34},mid,3.98,boardZ)
+        boards.box(2.06,.73,.108,.022,{color:0x151f34},mid,3.98,boardZ)
+        boards.box(2.04,.051,.114,.004,{color:prof.signColour},mid,4.311,boardZ)
         for(const zDir of [-1,1]) {
-          signs.push({ x:mid,y:3.978,z:boardZ+zDir*.056,nx:0,nz:zDir,text:`${prof.platformLabel} ${s===1?2:1}   ·   ${prof.exitLabel} →`,ink:'#fff8eb',h:.38,max:1.75,tint:0 })
+          const face={x:mid,z:boardZ+zDir*.056,nx:0,nz:zDir,max:1.92,tint:0}
+          if(name)signs.push({...face,y:4.133,text:name,ink:'#fff8eb',h:.31})
+          const arrow=zDir*s>0?'→':'←'
+          signs.push({...face,y:name?3.823:3.98,text:`${prof.platformLabel} ${s===1?2:1}   ·   ${prof.exitLabel} ${arrow}`,ink:'#ffda91',h:.27})
         }
-        fixtures.rod([mid,4.24,boardZ],[mid,4.91,boardZ],.024,dark,7)
+        for(const x of [mid-.71,mid+.71])fixtures.rod([x,4.34,boardZ],[x,canopyHeight(outer+.25-s*x),boardZ],.019,dark,7)
       }
     }
     // Standing-seam roof, raised over the edge rather than a solid enclosure.

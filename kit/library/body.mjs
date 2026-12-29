@@ -458,13 +458,13 @@ vK = kerb.xy; vKi = kerb.zw; vGw = (modelMatrix * vec4(position, 1.)).xyz; vDeep
 reflectedLight.directDiffuse += lampLight(vGw, normalize((vec4(normal, 0.) * viewMatrix).xyz)) * BRDF_Lambert(material.diffuseColor);`).replace(`#include <aomap_fragment>`,`#include <aomap_fragment>
       float contact = max(foot * .52, groove * .46) * (1. - snow);
       reflectedLight.indirectDiffuse *= .74 * (1. - contact);
-      reflectedLight.indirectSpecular *= 1. - contact;`)});const sr=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(sr,{stencilWrite:!0,stencilRef:1,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp}),new b.MeshStandardMaterial({vertexColors:!0,roughness:.75});const cr={};function Q(e,t=!1,n=!1){let r=e?`platform`:t?`tunnel`:`concrete`,i=e?`metro-platform`:t?`metro-tunnel-concrete`:n?`metro-sleeper`:`metro-concrete`,a=e?`varying vec3 vPlatform; flat varying float vGrainLayer; attribute vec4 surf;`:``,o=e?`varying vec3 vPlatform; flat varying float vGrainLayer;`:``,s=e?`int grainLayer=int(floor(vGrainLayer+.5));
+      reflectedLight.indirectSpecular *= 1. - contact;`)});const sr=new b.MeshBasicMaterial({colorWrite:!1,depthWrite:!1,depthTest:!1,side:b.DoubleSide});Object.assign(sr,{stencilWrite:!0,stencilRef:1,stencilFunc:b.AlwaysStencilFunc,stencilZPass:b.ReplaceStencilOp}),new b.MeshStandardMaterial({vertexColors:!0,roughness:.75});const cr={};function Q(e,t=!1,n=!1){let r=e?`platform`:t?`tunnel`:`concrete`,i=e?`metro-platform`:n?t?`metro-tunnel-sleeper`:`metro-sleeper`:t?`metro-tunnel-concrete`:`metro-concrete`,a=e?`varying vec3 vPlatform; flat varying float vGrainLayer; attribute vec4 surf;`:``,o=e?`varying vec3 vPlatform; flat varying float vGrainLayer;`:``,s=e?`int grainLayer=int(floor(vGrainLayer+.5));
       int chosen=grainLayer==${K(`station-stone`)}?${K(`station-stone`)}:grainLayer==${K(`tactile-yellow`)}?${K(`tactile-yellow`)}:grainLayer==${K(`galvanized-steel`)}?${K(`galvanized-steel`)}:grainLayer==${K(`dark-steel`)}?${K(`dark-steel`)}:${K(`station-concrete`)};
-      faceUV = xy;
+      faceUV = vPlatform.xz + vPlatform.y*vec2(.34,.72);
       mineral=surfBump(faceUV,chosen);
       tone=surfTone(faceUV,chosen);
       float strength=chosen==${K(`station-stone`)}?.78:chosen==${K(`tactile-yellow`)}?.74:chosen==${K(`galvanized-steel`)}?.62:chosen==${K(`dark-steel`)}?.58:.66;
-      float relief=chosen==${K(`station-stone`)}?.22:chosen==${K(`tactile-yellow`)}?.34:chosen==${K(`galvanized-steel`)}?.28:chosen==${K(`dark-steel`)}?.26:.44;`:t?`faceUV = xy;
+      float relief=chosen==${K(`station-stone`)}?.22:chosen==${K(`tactile-yellow`)}?.34:chosen==${K(`galvanized-steel`)}?.28:chosen==${K(`dark-steel`)}?.26:.44;`:t&&!n?`faceUV = xy;
       mineral=surfBump(faceUV,${K(`tunnel-lining`)});
       tone=surfTone(faceUV,${K(`tunnel-lining`)});
       float strength=.55, relief=.46;`:n?`faceUV = xy;
@@ -500,7 +500,7 @@ varying vec3 vRailWorld; ${o} uniform sampler2D uNoise; uniform float uWetness, 
 roughnessFactor=mix(.66+.24*mineral.w,.32+.33*wash,wet);
 roughnessFactor=mix(roughnessFactor,mix(trel.a,.22,transitWet),uTROn*.7);`).replace(`#include <normal_fragment_maps>`,`#include <normal_fragment_maps>
 normal=surfBend(normal,-vViewPosition,faceUV,mineral.xy*relief*(1.-.72*wet)${t?``:`+.012*exposed*uRain*(grain.rg-.5)`});
-normal=surfBend(normal,-vViewPosition,tuv,(trel.rg-.5)*(1.5*uTROn));`)})}Q(!1),Q(!0),Q(!1,!0),Q(!1,!1,!0),X(new b.MeshStandardMaterial({vertexColors:!0,metalness:.47,roughness:.48}),`metro-fixtures`,e=>{Object.assign(e.uniforms,q),e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
+normal=surfBend(normal,-vViewPosition,tuv,(trel.rg-.5)*(1.5*uTROn));`)})}Q(!1),Q(!0),Q(!1,!0),Q(!1,!1,!0),Q(!1,!0,!0),X(new b.MeshStandardMaterial({vertexColors:!0,metalness:.47,roughness:.48}),`metro-fixtures`,e=>{Object.assign(e.uniforms,q),e.vertexShader=e.vertexShader.replace(`#include <common>`,`#include <common>
 attribute vec4 surf; varying vec4 vSurf; varying vec3 vFixWorld;`).replace(`#include <begin_vertex>`,`#include <begin_vertex>
 vSurf = surf; vFixWorld = position;`),e.fragmentShader=e.fragmentShader.replace(`#include <common>`,`#include <common>
 ${J}

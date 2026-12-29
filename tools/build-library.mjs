@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { checkShaders, KIT, LIB, STUDIO, launch, open, serve } from '../kit/stage.mjs'
 import { benchSeats } from '../kit/bench.mjs'
+import { destinationEntries } from './landmarks/catalog.mjs'
 
 const file = join(LIB, 'index.json'), old = existsSync(file) ? JSON.parse(readFileSync(file)) : [], only = process.argv[process.argv.indexOf('--only') + 1]?.split(','), some = process.argv.includes('--only')
 const seats = JSON.parse(readFileSync(join(KIT, 'tools/seats.json'))), list = readFileSync(join(KIT, 'tools/words.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#'))
@@ -12,6 +13,7 @@ seats['bench-modular'] = benchSeats
 const sites = JSON.parse(readFileSync(join(KIT, 'tools/landmarks/places.json')))
 let kind = ''; const all = []
 for (const l of list) { if (l.startsWith('[')) { kind = l.slice(1, -1); continue } const [id, name = id, tags = '', where = ''] = l.split('|').map((v) => v.trim()); const swap = swaps.files[id]; all.push({ id, name, kind, ...(kind === 'model' && { file: `${id}/model.gltf` }), ...(kind === 'landmark' && { file: `landmarks/${id}.glb`, origin: true, ...(sites[id] && { at: sites[id].at, facing: sites[id].turn }) }), ...(swap && { file: swap[0], tall: swap[1], soft: true, ...(swaps.walk.includes(id) && { moves: true }) }), ...(swaps.closeup[id] && { closeup: swaps.closeup[id] }), tags: tags.split(/,\s*/).filter(Boolean), ...(where && { where: where.split(/,\s*/) }), ...(seats[id] && { seats: seats[id] }) }) }
+all.push(...destinationEntries())
 const todo = all.filter((q) => !some || only.includes(q.id)), THUMBS = join(LIB, 'thumbs'); mkdirSync(THUMBS, { recursive: true })
 const s = await serve(), b = await launch(), t0 = Date.now()
 try {
@@ -34,7 +36,8 @@ for (let start=0; start<todo.length; start+=12) {
         const size = lo.map((v, i) => Math.round((hi[i] - v) * 100) / 100), low = lo[1], k = Math.min(1, 5 / Math.max(...size)); if (k < 1) { t.scale = k; for (const l of [lo, hi]) l.forEach((v, i) => (l[i] = v * k)) } const shown = size.map((v) => v * k), big = Math.max(shown[1], Math.hypot(shown[0], shown[2]) * 0.8), far = Math.max(0.6, big * 2.1), mid = lo[1] + shown[1] / 2
         gt.sky.setShadow(768,Math.max(14,far*2)); gt.resetExposure(1.13)
         const cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2
-        const view = { 'national-martyrs-memorial':[.11,.07], 'vidhana-soudha':[.19,.1], 'huaca-pucllana':[1.18,.16] }[id] ?? [.62,.28]
+        const frame=t.set.library.get(id)?.view
+        const view = frame ? [frame.angle*Math.PI/180, Math.tan(frame.elevation*Math.PI/180)] : { 'national-martyrs-memorial':[.11,.07], 'vidhana-soudha':[.19,.1], 'huaca-pucllana':[1.18,.16] }[id] ?? [.62,.28]
         for (let i = 0; i < 8; i++) { const h = S.o.h, a = h + view[0], x = t.x + Math.cos(h) * cx - Math.sin(h) * cz, z = t.z + Math.sin(h) * cx + Math.cos(h) * cz; S.shoot({ x: x + Math.sin(a) * far, y: mid + far * view[1], z: z - Math.cos(a) * far }, { x, y: mid, z }, 34); S.step(i === 7) }
         S.tags.length = 0
         return { size, tris: Math.round(tris), shapes, base: Math.round(low * 100) / 100 }

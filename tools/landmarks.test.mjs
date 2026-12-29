@@ -6,7 +6,7 @@ import { physicsProfile } from '../kit/physics-profiles.mjs'
 import { search } from '../kit/search.mjs'
 import attractions from './landmarks/attractions.mjs'
 import { checkAttractions } from './landmarks/make.mjs'
-import { recipes, landmark } from './landmarks/recipes.mjs'
+import { recipes, landmark, destinations } from './landmarks/recipes.mjs'
 import { serve } from '../kit/stage.mjs'
 
 const json = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'))
@@ -64,7 +64,7 @@ test('each indexed landmark has a measured model, survey origin and fixed buildi
 
 test('all catalog landmarks resolve through the same offline registry', async t => {
   const ids = library.filter(q=>q.kind==='landmark').map(q=>q.id)
-  assert.equal(ids.length,100)
+  assert.equal(ids.length,100+Object.keys(destinations).length)
   assert.deepEqual(Object.keys(recipes).sort(),ids.sort())
   const server = await serve()
   t.after(()=>server.close())

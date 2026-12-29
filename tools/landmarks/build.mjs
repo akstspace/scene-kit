@@ -10,6 +10,16 @@ const lin = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255].map((v) => { v /= 
 
 /** Surfaces: picture, metres it covers, roughness, metalness, strength of its relief */
 const SURFACES = {
+  'alpine-rock': { map:'alpine-rock', m:22, rough:.91, bump:1.15 },
+  'wind-snow': { map:'wind-snow', m:20, rough:.78, bump:.84 },
+  'blue-ice': { map:'blue-ice', m:18, rough:.38, bump:.86 },
+  'red-strata': { map:'red-strata', m:15, rough:.93, bump:1.12 },
+  'green-cliff': { map:'green-cliff', m:32, rough:.89, bump:1.05 },
+  'coral-shallows': { map:'coral-shallows', m:50, rough:.19, bump:.25 },
+  current: { map:'wind-snow', m:33, rough:.23, bump:.34 },
+  cascade: { map:'blue-ice', m:12, rough:.39, bump:.37 },
+  apron: { map:'apron', m:5, rough:.81, bump:.64 },
+  enamel: { map:'enamel', m:2, rough:.36, bump:.32 },
   plain: { rough: 0.75 }, smooth: { rough: 0.35 }, gold: { rough: 0.28, metal: 1 }, metal: { rough: 0.45, metal: 0.85 }, glass: { rough: 0.08, metal: 0.55 }, dark: { rough: 0.95 },
   marble: { map: 'marble', m: 3, rough: 0.4 }, ashlar: { map: 'limestone', m: 2.6, rough: 0.85, bump: 1 }, blocks: { map: 'limestone', m: 7, rough: 0.9, bump: 1.2 }, sandstone: { map: 'sandstone', m: 3, rough: 0.85, bump: 1 },
   granite: { map: 'granite', m: 2.4, rough: 0.8, bump: 0.7 }, rock: { map: 'rock', m: 5, rough: 0.95, bump: 1.4 }, brick: { map: 'brick', m: 2, rough: 0.9, bump: 1 }, concrete: { map: 'concrete', m: 4, rough: 0.85, bump: 0.5 },
@@ -57,7 +67,10 @@ export class Build {
       return [(x * tx + z * tz) / M, y / M]
     }
     for (let i = 0; i < p.count; i += 1) {
-      q.pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); q.nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); q.col.push(...c)
+      q.pos.push(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); q.nor.push(N[i * 3], N[i * 3 + 1], N[i * 3 + 2])
+      const tint = g.attributes.color
+      if (tint) q.col.push(c[0] * tint.getX(i), c[1] * tint.getY(i), c[2] * tint.getZ(i))
+      else q.col.push(...c)
       if (!spec.map || keepUv) { const u = g.attributes.uv; q.uv.push(u ? u.getX(i) : 0, u ? u.getY(i) : 0); continue }
       const t = Math.floor(i / 3) * 3, a = [0, 1, 2].map((k) => { const e = [0, 1, 2].map((j) => P[(t + j) * 3 + k]); return e })
       const e1 = a.map((e) => e[1] - e[0]), e2 = a.map((e) => e[2] - e[0]), f = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(...f) || 1
@@ -156,7 +169,15 @@ export class Build {
       const n = pos.length / 3, A = (arr, type, extra = {}, target = 34962) => { acc.push({ bufferView: put(arr, target), componentType: arr instanceof Float32Array ? 5126 : arr instanceof Uint32Array ? 5125 : arr instanceof Uint16Array ? 5123 : 5121, count: arr.length / { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }[type], type, ...extra }); return acc.length - 1 }
       // One byte for each direction of a normal is plenty.
       const small = (l) => { const o = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) o[i * 4 + k] = Math.round(l[i * 3 + k] * 127); acc.push({ bufferView: put(o, 34962, 4), componentType: 5120, normalized: true, count: n, type: 'VEC3' }); return acc.length - 1 }
-      mats.push({ name, pbrMetallicRoughness: { roughnessFactor: s.rough, metallicFactor: s.metal ?? 0, ...(map && { baseColorTexture: { index: picture(`${map}.jpg`) } }) }, ...(map && s.bump && { normalTexture: { index: picture(`${map}-normal.jpg`), scale: s.bump } }) })
+      const pbrMetallicRoughness = { roughnessFactor: s.rough, metallicFactor: s.metal ?? 0 }
+      if (map) {
+        pbrMetallicRoughness.baseColorTexture = { index: picture(`${map}.jpg`) }
+        // A grey map modulates only roughness (G) on these non-metallic surfaces.
+        if (existsSync(join(HERE, 'textures', `${map}-rough.jpg`))) {
+          pbrMetallicRoughness.metallicRoughnessTexture = { index: picture(`${map}-rough.jpg`) }
+        }
+      }
+      mats.push({ name, pbrMetallicRoughness, ...(map && s.bump && { normalTexture: { index: picture(`${map}-normal.jpg`), scale: s.bump } }) })
       const attributes = { POSITION: A(pos, 'VEC3', { min: a, max: b }), NORMAL: small(nor), COLOR_0: A(col, 'VEC4', { normalized: true }), ...(map && { TEXCOORD_0: A(uv, 'VEC2') }) }
       prims.push({ attributes, indices: A(n < 65536 ? new Uint16Array(idx) : new Uint32Array(idx), 'SCALAR', {}, 34963), material: mats.length - 1 }); tris += idx.length / 3
     }

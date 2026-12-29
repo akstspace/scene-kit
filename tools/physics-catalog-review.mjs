@@ -206,7 +206,7 @@ export async function reviewCatalog(entries) {
   const assets = [], failures = []
   if (!entries) {
     entries = JSON.parse(readFileSync(new URL('../kit/library/index.json', import.meta.url), 'utf8'))
-    if (entries.length !== 386) failures.push({ phase:'catalog', error:`expected 386 entries, found ${entries.length}` })
+    if (entries.length < 486 || new Set(entries.map(q=>q.id)).size !== entries.length) failures.push({ phase:'catalog', error:`expected at least 486 distinct entries, found ${entries.length}` })
   }
   const ids = new Set()
   for (const entry of entries) {

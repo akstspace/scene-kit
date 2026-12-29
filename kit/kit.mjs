@@ -15,6 +15,7 @@ Look for things
   search <words>             models, best first      --kind animal|vehicle|boat|tree|plant|street|model|landmark
                              --where japan   --moves (has a walk)   --materials (surfaces instead)   --limit 12   --look (also a picture of them)
   show <id>                  all that is known about one thing, and the line that puts it on the set
+  destinations [words]       mapped sights, including natural landscapes and airports    --where india  --limit 20
   physics <id>               contact shapes, mass and damage response, --scale 1 --json
   look <id> [id...]          one picture of these    --out look.jpg
   place <street, city>       latitude,longitude for a film's \`place\`
@@ -72,6 +73,11 @@ function filtered() {
 
 const DO = {
   help: () => console.log(HELP),
+  destinations() {
+    const sites=filtered().filter(q=>q.kind==='landmark' && q.at)
+    const matched=search(sites,words.join(' '),Number(opts.limit ?? sites.length))
+    say(matched,matched.map(q=>`${q.id.padEnd(34)} ${q.name} · ${(q.where??[]).join(', ')}${q.about?` · ${q.about}`:''}`).join('\n'))
+  },
   async search() {
     const l = search(filtered(), words.join(' '), Number(opts.limit ?? 12)); if (!l.length) return say([], 'Nothing in the library. Try one simpler word, or --materials for surfaces. Still nothing: find one on the web as the skill 3d-assets describes, and use it as ./models/name.glb')
     say(l, l.map(line).join('\n'))
@@ -93,7 +99,7 @@ const DO = {
     ].join('\n'))
   },
   show() {
-    const q = known(need('Show what?')), seats = q.seats?.length, put = q.kind === 'landmark' ? `${q.at ? `place: '${q.id}'   // the real place: it stands there by itself; S.orbit(S.sight('${q.id}'), 15, S.sight('${q.id}').room, 2)\n` : ''}const it = S.put('${q.id}', 60, 0, { turn: 180, scale: 1 })   // anywhere else, or as a small model with scale: 0.01` : q.kind === 'material' ? `S.paint(thing, { material: '${q.id}' })` : `const it = S.put('${q.id}', 10, 3)   // ${['vehicle', 'boat', 'animal'].includes(q.kind) ? 'faces the way the street runs; { turn: 180 } the other way' : 'faces the street; else { turn: degrees }'}`
+    const q = known(need('Show what?')), seats = q.seats?.length, put = q.kind === 'landmark' ? `${q.at ? `place: '${q.id}'   // in the shot: S.vista('${q.id}')\n` : ''}const it = S.put('${q.id}', 60, 0, { turn: 180, scale: 1 })   // anywhere else, or as a small model with scale: 0.01` : q.kind === 'material' ? `S.paint(thing, { material: '${q.id}' })` : `const it = S.put('${q.id}', 10, 3)   // ${['vehicle', 'boat', 'animal'].includes(q.kind) ? 'faces the way the street runs; { turn: 180 } the other way' : 'faces the street; else { turn: degrees }'}`
     say({ ...q, use: put, ...(existsSync(join(LIB, 'thumbs', `${q.id.replace(':', '-')}.jpg`)) && { picture: join(LIB, 'thumbs', `${q.id.replace(':', '-')}.jpg`) }) }, [line(q), q.about, `words: ${q.tags.join(', ')}`, q.shapes && `comes in ${q.shapes} shapes: { shape: 0 to ${q.shapes - 1} }`, seats && `seats: ${seats}, S.sit(actor, it, 0${seats > 1 ? ` to ${seats - 1}` : ''})`, q.triangles && `${q.triangles.toLocaleString('en')} triangles`, q.closeup && `for close-ups there is a more detailed one: ${q.closeup}`, q.kind === 'vehicle' && 'paint: { colour: 0x2a5f7a }', '', put].filter((v) => v !== undefined && v !== false && v !== 0).join('\n'))
   },
   async look() { if (!words.length) stop('Name one or more ids'); const { look } = await import('./studio.mjs'), f = resolve(typeof opts.out === 'string' ? opts.out : 'look.jpg'); await look(words.map(known), f); say({ picture: f }, f) },

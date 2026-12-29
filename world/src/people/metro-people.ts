@@ -70,7 +70,7 @@ export function transitPoses(cars:readonly MetroCar[], x:number, z:number, passe
       const faceTrack = s.heading - side*Math.PI/2
       standing(`${s.name}:${side}:wait0`, side*(edge+1.05), -5-hash(s.name+side)*4, faceTrack, false)
       standing(`${s.name}:${side}:wait1`, side*(edge+1.35), 4+hash(s.name+side+'b')*5, faceTrack, false)
-      if(hash(s.name+side+':bench')<.7) standing(`${s.name}:${side}:bench`, side*(edge+2.72), 8.5, faceTrack, true)
+      if(s.baySpacing && hash(s.name+side+':bench')<.7) standing(`${s.name}:${side}:bench`, side*(edge+2.72), 2.5*s.baySpacing, faceTrack, true)
     }
   }
   return out

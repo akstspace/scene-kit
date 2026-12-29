@@ -580,20 +580,20 @@ export function setTransitProfile(country: string, region = '') {
 /** Poured concrete and stone on railway works. World-locked grain stays
  * continuous at streamed joins; the station variant also masks roof coverage.
  * Station structure parts carry their generated surface layer in `surf.x`;
- * sleepers and tunnel lining take their own world-locked concrete scans. */
+ * sleepers and tunnel lining take their own world-locked concrete layers. */
 function railConcrete(station: boolean, tunnel = false, sleeper = false) {
   const surface = station ? 'platform' : tunnel ? 'tunnel' : 'concrete'
-  const key = station ? 'metro-platform' : tunnel ? 'metro-tunnel-concrete' : sleeper ? 'metro-sleeper' : 'metro-concrete'
+  const key = station ? 'metro-platform' : sleeper ? (tunnel?'metro-tunnel-sleeper':'metro-sleeper') : tunnel ? 'metro-tunnel-concrete' : 'metro-concrete'
   const vertLocal = station ? 'varying vec3 vPlatform; flat varying float vGrainLayer; attribute vec4 surf;' : ''
   const fragLocal = station ? 'varying vec3 vPlatform; flat varying float vGrainLayer;' : ''
   const layers = station ? `int grainLayer=int(floor(vGrainLayer+.5));
       int chosen=grainLayer==${layer('station-stone')}?${layer('station-stone')}:grainLayer==${layer('tactile-yellow')}?${layer('tactile-yellow')}:grainLayer==${layer('galvanized-steel')}?${layer('galvanized-steel')}:grainLayer==${layer('dark-steel')}?${layer('dark-steel')}:${layer('station-concrete')};
-      faceUV = xy;
+      faceUV = vPlatform.xz + vPlatform.y*vec2(.34,.72);
       mineral=surfBump(faceUV,chosen);
       tone=surfTone(faceUV,chosen);
       float strength=chosen==${layer('station-stone')}?.78:chosen==${layer('tactile-yellow')}?.74:chosen==${layer('galvanized-steel')}?.62:chosen==${layer('dark-steel')}?.58:.66;
       float relief=chosen==${layer('station-stone')}?.22:chosen==${layer('tactile-yellow')}?.34:chosen==${layer('galvanized-steel')}?.28:chosen==${layer('dark-steel')}?.26:.44;`
-    : tunnel ? `faceUV = xy;
+    : tunnel && !sleeper ? `faceUV = xy;
       mineral=surfBump(faceUV,${layer('tunnel-lining')});
       tone=surfTone(faceUV,${layer('tunnel-lining')});
       float strength=.55, relief=.46;`
@@ -639,8 +639,9 @@ export const metroConcrete = railConcrete(false)
 export const metroPlatform = railConcrete(true)
 // A bore can retain dampness, but outdoor rain does not strike its lining.
 export const metroTunnelConcrete = railConcrete(false, true)
-// Cast concrete ties share the outdoor profile bake, with their own scan.
+// Match each tie's weathering to its surroundings, including through portals.
 export const metroSleeper = railConcrete(false, false, true)
+export const metroTunnelSleeper = railConcrete(false, true, true)
 
 /** Painted and galvanised station fixtures use the generated steel layers in
  * station-local metres, so brackets, rails and nosing lines stay continuous. */

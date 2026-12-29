@@ -128,6 +128,8 @@ const LOOK = /* glsl */ `
   vec4 grit = texture2D(uNoise, (fx == -6 ? vColor.rg * vec2(3., .8) : kp * 1.7) + cSeed);
   bool paint = vSurf.w < -.5;
   bool lacquer = paint && fx < 0;
+  // Resolve textured enamel before computing the daylight and rain response.
+  if (paint && fx >= 0) lacquer = true;
   // The studio has its own strip lights; keep their balance and the night response.
   float outdoorDay = uExteriorCoat * (1. - smoothstep(.08, .7, uNight));
   bool optics = fx == -3 || fx == -12 || fx == -15;
@@ -140,8 +142,6 @@ const LOOK = /* glsl */ `
     // Mostly light and dark: a tone relative to brown wood would turn green or grey paint blotchy.
     vec3 tone = surfTone(kp, fx); cb *= mix(vec3(dot(tone, vec3(.55, .4, .05))), tone, .35); kb = surfBump(kp, fx); slope = kb.xy; cRough += kb.w * .15;
   }
-  // Enamelled panels can carry a texture layer too; keep their lacquer and weather response.
-  if (paint && fx >= 0) lacquer = true;
   if (paint) {
     bool own = vSurf.w > -1.5;
     if (own) cb *= vPaint;
@@ -173,7 +173,7 @@ const LOOK = /* glsl */ `
       cCoatR += edge * (.025 + .055 * grit.g);
     }
     cMetal = max(cMetal, met * mix(.42, .6, smoothstep(.15, .45, hi)));
-    cRough = mix(.5, .37 + coatDay * (.17 * (grit.b - .5) - .045), met);
+    cRough = mix(.5, .37 + coatDay * (.17 * (grit.b - .5) - .045), met) + kb.w * .15;
     // Road film near the ground and behind the wheels, dried runs down the sides, a little dust on top. Some are washed, some never.
     float dirt = max(0., -vSurf.w - (own ? 1. : 2.)) * 2.5, soil = .25 + 1. * cSeed * cSeed, up = max(vOn.y, 0.);
     run = texture2D(uNoise, vec2(kp.x * 3.7, kp.y * .24) + cSeed).g;

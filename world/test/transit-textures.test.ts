@@ -76,6 +76,11 @@ describe('generated transit surface layers', () => {
     expect(fixtures).toBeDefined()
     expect(platform!.userData.own).toBe(false)
     expect(fixtures!.userData.own).toBe(false)
+    const signs=group.userData.stationSigns
+    expect(signs).toContainEqual(expect.objectContaining({text:'Test',nz:1}))
+    expect(signs).toContainEqual(expect.objectContaining({text:'Test',nz:-1}))
+    expect(signs).toContainEqual(expect.objectContaining({text:'Quai 2   ·   Sortie →'}))
+    expect(signs).toContainEqual(expect.objectContaining({text:'Quai 2   ·   Sortie ←'}))
     const p = layers(platform!), f = layers(fixtures!)
     for (const name of ['station-concrete', 'station-stone', 'tactile-yellow', 'galvanized-steel', 'dark-steel'] as SurfaceName[]) {
       expect(p.has(layer(name)), name).toBe(true)

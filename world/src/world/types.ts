@@ -35,7 +35,7 @@ export interface RailLine {
 }
 /** Track height at the start of covered rail on a cutting. */
 export const RAIL_BORE = -5.7
-export interface MetroStation { x:number; z:number; y:number; heading:number; half:number; name:string }
+export interface MetroStation { x:number; z:number; y:number; heading:number; half:number; name:string; baySpacing?:number }
 
 export interface ChunkData {
   size: number

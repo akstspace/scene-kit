@@ -1,6 +1,8 @@
 // Finding things by plain words. Used by the command line and by the stage itself, so it needs nothing.
 /** Words people say for words the library uses */
 const SAME = [
+  ['petrol', 'gas', 'gasoline', 'fuel'], ['airport', 'airfield', 'aerodrome'], ['jet', 'airliner', 'airplane', 'plane', 'aircraft'],
+  ['mount', 'mt', 'mountain', 'peak'], ['waterfall', 'fall', 'cascade'], ['natural', 'nature'],
   ['car', 'automobile', 'auto', 'vehicle'], ['truck', 'lorry'], ['bin', 'trash', 'garbage', 'rubbish', 'waste', 'dustbin', 'litter'], ['bicycle', 'bike', 'cycle', 'pushbike'], ['motorbike', 'motorcycle', 'scooter', 'moped'],
   ['rickshaw', 'tuktuk', 'autorickshaw'], ['cab', 'taxi'], ['couch', 'sofa', 'settee'], ['chair', 'seat', 'stool'], ['table', 'desk'], ['lamp', 'light', 'lantern', 'streetlight'], ['mailbox', 'postbox', 'letterbox'], ['shop', 'stall', 'stand', 'kiosk', 'vendor', 'cart', 'hawker'],
   ['cafe', 'coffee', 'restaurant', 'terrace'], ['food', 'snack'], ['dog', 'puppy', 'hound'], ['cat', 'kitten', 'kitty'], ['cow', 'cattle', 'bull', 'ox'], ['chicken', 'hen', 'rooster', 'cock'], ['bird', 'fowl'], ['parrot', 'parakeet', 'budgie'], ['seagull', 'gull'], ['boat', 'ship', 'vessel'], ['yacht', 'sailboat'],
@@ -30,6 +32,7 @@ export function search(list, question, limit = 12) {
   said = said.flatMap((w) => (w.length > 7 && !all.has(w) && ([...split].find(([k]) => k === w || near(w, k))?.[1])) || [w])
   const ask = [...new Set(said)]
   if (!ask.length) return list.slice(0, limit)
+  const phrase = words(question).join(' ')
   // A word that fits half the library says little.
   const worth = ask.map((w) => { let n = 0; for (const q of list) if (indexed(q).some(([s]) => s.has(w))) n++; return 1 + Math.log(list.length / (1 + n)) / 6 })
   const out = []
@@ -45,7 +48,11 @@ export function search(list, question, limit = 12) {
       if (best) hit++
       sum += best * worth[i]
     })
-    if (hit) out.push({ ...q, score: Math.round(sum * (hit / ask.length) ** 2 * 100) / 100 })
+    if (hit) {
+      // An exact model name wins ties with a longer name containing every word.
+      const exact = words(q.name).join(' ') === phrase || words(q.id).join(' ') === phrase
+      out.push({ ...q, score: Math.round((sum * (hit / ask.length) ** 2 + (exact ? .1 : 0)) * 100) / 100 })
+    }
   }
   return out.sort((a, b) => b.score - a.score || (a.id < b.id ? -1 : 1)).slice(0, limit)
 }

@@ -1,4 +1,5 @@
 import { attractionShapes } from './physics-attractions.mjs'
+import { contacts } from './library/destination-contacts.mjs'
 
 // Contact geometry in Thing space: +Y up, -Z forward. The catalogue includes
 // shadows, foliage, mirrors etc. and some models have off-centre origins. Keep
@@ -535,6 +536,7 @@ function pyramid(width, height, count) {
   })
 }
 function landmark(id, w, h, d) {
+  if (Object.hasOwn(contacts,id)) return contacts[id].boxes.map(([x,z,width,depth,lo,hi])=>box(width,lo,hi,depth,x,z))
   switch (id) {
     case 'taj-mahal': return [box(95, 0, 5.7, 95), box(55, 5.7, 37, 55), cylinder(15.1, 37, 54),
       ball(14.1, 54), cylinder(.94, 68.1, h), ...corners(42.8, 42.8, (x, z) => cylinder(2.42, 5.7, 48, x, z))]

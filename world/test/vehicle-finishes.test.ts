@@ -50,6 +50,8 @@ it('keeps lacquer, metallic response and surface relief on textured enamel panel
   const { fragmentShader: fragment } = finishShader(coat)
   expect(fragment).toContain('bool lacquer = paint && fx < 0;')
   expect(fragment).toContain('if (paint && fx >= 0) lacquer = true;')
+  expect(fragment.indexOf('if (paint && fx >= 0) lacquer')).toBeLessThan(fragment.indexOf('float coatDay ='))
+  expect(fragment).toContain('met) + kb.w * .15;')
   expect(fragment).toContain('slope += vec2(peel.a, grit.a - .5) * (.21 * met);')
   expect(fragment).not.toContain('* (fx < 0 ? 1. : 0.);')
 })

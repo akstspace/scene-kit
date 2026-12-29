@@ -170,9 +170,16 @@ export function metroBody(cab: 'front'|'middle'|'rear', colour:number) {
       const bezel=sideRows.slice(5,12)
       k.skin([bezel.map(([y,,w])=>front(y,sign*w,.017)),bezel.map(([y,x])=>front(y,sign*x,.009))],frame,{flip:sign>0})
     }
-    // Dark destination case with amber segment ticks, instead of a pale strip.
-    k.box(1.36,.11,.03,.012,frame,0,3.163,-8.727)
-    for(let i=0;i<6;i++)k.box(.13,.045,.012,.006,{color:0xe8a33d,rough:.4,glow:1.1},-.5+i*.2,3.163,-8.744)
+    // A compact amber matrix in the same instanced cab mesh. Read from -Z,
+    // positive local x is on the left. Keep the rear marker board unlit.
+    k.box(1.36,.183,.035,.012,seal,0,3.163,-8.727)
+    if(cab==='front') {
+      const amber:Look={color:0xffae36,rough:.45,glow:1.3}
+      const metro=[[17,27,21,17,17],[31,16,30,16,31],[31,4,4,4,4],[30,17,30,18,17],[14,17,17,17,14]]
+      for(const [letter,rows] of metro.entries())for(const [row,bits] of rows.entries())for(let j=0;j<5;j++) {
+        if(bits & (16>>j))k.box(.024,.019,.009,0,amber,(14-letter*6-j)*.031,3.163+(2-row)*.025,-8.748)
+      }
+    }
     k.box(.86,.43,.075,.035,frame,0,.937,-8.635)
     k.box(.43,.136,.24,.028,roof,0,.916,-8.74)
     // A recessed windscreen gasket, screen demister and lower skirt seam

@@ -19,7 +19,7 @@ kit physics sedan --scale 1 --json           # collider dimensions, mass, fricti
 kit look taxi-gb taxi-jp taxi-mx            # one picture to compare
 ```
 
-386 things from all over the world: 107 pieces of street furniture, 45 vehicles, 22 boats, 37 trees, 26 plants, 32 animals, 17 detailed models for close-ups, 100 landmarks. All in metres.
+512 things from all over the world: 107 pieces of street furniture, 45 vehicles, 22 boats, 37 trees, 26 plants, 32 animals, 17 detailed models for close-ups, 226 landmark recipes. All in metres.
 
 Start with `S.put(id,d,s)` in the actual set. The library supplies the surface treatment: wear on street furniture, tyre and trim detail, hull finishes, leaf transmission and bark, fur or feathers, and the original maps of imported props and landmarks. Use `weather:{wetness:.7}` on the film for a consistent weather response across these materials. Check one dry and one wet angle before repainting. Preserve glass, eyes, hardware and lettering by targeting a named `part` when adding a finish. Keep object order, variants and seeds fixed across cuts. For a reusable scene test, see [Comparing world builds](../story-3d-video/references/shot-review.md#comparing-world-builds).
 
@@ -59,12 +59,13 @@ Options: `turn` (degrees; not needed for things that should face the street), `s
 
 ## Landmarks
 
-`kit search --kind landmark --limit 100` lists all 100 buildings, temples and monuments at real scale. The local server generates the geometry on first use, including the textures. For an external program, run `node tools/landmarks/make.mjs tokyo-tower` from `scene-kit/` to write `models/landmarks/tokyo-tower.glb`. The exported front faces +Z; `S.put()` turns it to the kit's usual −Z. Allow a few seconds for the first load of a complex model.
+`kit destinations` lists mapped sights; `kit search --kind landmark --limit 226` includes the placeable models too. The local server generates the geometry on first use, including the textures. For an external program, run `node tools/landmarks/make.mjs tokyo-tower` from `scene-kit/` to write `models/landmarks/tokyo-tower.glb`. The exported front faces +Z; `S.put()` turns it to the kit's usual −Z. Allow a few seconds for the first load of a complex model.
 
 - **At the real place** it stands by itself, turned the right way, instead of the plain block of the map: `place: 'taj-mahal'` in the film, or coordinates near it. `S.sight('taj-mahal')` is the building, `S.orbit(S.sight('taj-mahal'), 15, S.sight('taj-mahal').room, 2)` a view of all of it. `kit scout taj-mahal` shows the place first. `landmarks: false` in the film leaves them out.
 - **Anywhere else**: `S.put('eiffel-tower', 60, 0, { turn: 180 })`; as a souvenir on a table `{ scale: 0.0009, up: 0.75 }`; alone with `studio: true`.
 - They are made to be seen from outside, from about 15 m on. No rooms inside; people walk around them, not on their steps. Ornament and inscriptions are simplified. For a close-up of a detail, tell the user.
-- The ground is flat everywhere: a hill under a landmark is missing. 98 entries have mapped positions. Use `great-wall` (a section with its own hill) and `moai` (a single statue) as props. Use `moai-row` for the mapped group.
+- 218 entries have mapped positions. The 110 natural sites use compact scenic sections over flat surrounding terrain. For a mountain, waterfall or airport try `kit destinations nature`, `kit scout mount-everest` or `kit destinations airport`. In a shot, `S.vista('mount-everest')` uses the suggested angle and elevation. Allow the default view range.
+- Reusable props: `great-wall`, `moai` (use `moai-row` for the mapped group), `petrol-pump`, `petrol-canopy`, `petrol-station`, `airport-terminal`, `airport-control-tower`, `passenger-jet`. Call `S.vista(thing)` on a placed prop for a first look.
 - Several are places of worship. Keep to what fits there.
 
 ## Limits

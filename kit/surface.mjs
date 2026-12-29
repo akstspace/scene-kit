@@ -66,6 +66,9 @@ export function surfaceOf({ id, kind }, name = '', mesh = '') {
   if (kind === 'structure') return tiles[id]
   if (kind === 'animal') return /horn/i.test(mesh) ? 'horn' : animalPart(id, name)
   if (kind === 'landmark') {
+    if (['alpine-rock','red-strata','apron','wind-snow'].includes(name)) return 'masonry'
+    if (name === 'green-cliff') return 'leaf'
+    if (['blue-ice','coral-shallows','current','cascade'].includes(name)) return 'polished'
     if (stone.has(name)) return 'masonry'
     if (name === 'dark') return 'recess'
     if (['marble','inlay','smooth','glazed','tiles'].includes(name)) return 'polished'
@@ -101,6 +104,8 @@ function finish(response, scale, runoff, sheen = 0, lay = [1,1,1]) {
   return { response, scale, runoff, sheen, lay }
 }
 const finishes = {
+  snow:    finish([.11,.07,.07,.45], [5,.42,.18,.018], .06,.055),
+  lagoon:  finish([.045,.04,.01,.14], [6,.36,.19,.02], 0),
   masonry: finish([.52,.17,.43,.32], [1.65,.095,.053,.006], .94),
   rock:    finish([.59,.23,.46,.39], [2.4,.15,.084,.009], .82),
   brick:   finish([.45,.17,.48,.36], [.78,.065,.027,.004], .87),
@@ -129,6 +134,8 @@ const finishes = {
 // The scale of the relief is independent of the authored UV repeat. Keep
 // fine inlay, carved details, inscriptions and dark openings legible in snow.
 const landmarkFinish = {
+  'alpine-rock':'rock', 'red-strata':'rock', 'wind-snow':'snow', 'coral-shallows':'lagoon',
+  current:'lagoon', cascade:'lagoon',
   brick:'brick', rock:'rock', megalith:'rock', pyramid:'rock', plaster:'plaster',
   carved:'relief', figures:'relief', tracery:'relief', lattice:'relief',
   tiles:'ceramic', glazed:'ceramic', gold:'gold', patina:'patina',
@@ -266,6 +273,7 @@ function support(scene, asset, metres) {
 }
 
 function retention(asset, name, family) {
+  if (['coral-shallows','current','cascade'].includes(name)) return 0
   if (asset.kind === 'animal' || family === 'bottle' || family === 'recess') return 0
   if (family === 'leaf') return .38
   if (asset.kind === 'landmark') {
@@ -331,10 +339,11 @@ export function prepareSurfaces(scene, asset, metres, inputs, seed = 0, scale = 
       const profile = finishes[asset.kind === 'landmark' ? landmarkFinish[mat.name] ?? family : family]
       const packed = !mat.aoMap && /_arm$/i.test(mat.roughnessMap?.name)
       const hold = retention(asset, mat.name, family)
+      const flow = asset.category === 'nature' && inputs.time && (mat.name === 'cascade' ? [0,.48] : mat.name === 'current' ? [.014,-.009] : null)
       const coat = asset.kind === 'animal' && inputs.guard && ['fleece','hair','hide'].includes(family) && guard[asset.id]
       const variant = coat ? family : profile ? 'surface' : family === 'bulb' ? 'bulb' : 'clear'
       if (variant === 'clear') return mat
-      mat.customProgramCacheKey = () => `${key}|kit:${variant}:2`
+      mat.customProgramCacheKey = () => `${key}|kit:${variant}:2${flow?'|flow':''}`
       mat.onBeforeCompile = function(shader, renderer) {
         compile.call(this,shader,renderer)
         if (variant === 'bulb') {
@@ -372,6 +381,35 @@ export function prepareSurfaces(scene, asset, metres, inputs, seed = 0, scale = 
             varying vec3 vKitRest; varying float vKitHeight;`)
           .replace('#include <lights_physical_fragment>', `// KIT_FINISH\n${detail}\n#include <lights_physical_fragment>`)
           .replace('#include <aomap_fragment>', occlusion)
+        if (flow) {
+          // Move all three maps together using absolute film time. The shared
+          // textures stay untouched so ice and snow using them remain still.
+          shader.uniforms.uKitTime = inputs.time
+          shader.uniforms.uKitFlow = {value:flow}
+          shader.uniforms.uKitNight = inputs.night
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uKitTime; uniform vec2 uKitFlow;')
+            .replace('#include <uv_vertex>', `#include <uv_vertex>
+              vec2 kitOffset = fract(uKitTime * uKitFlow);
+              #ifdef USE_MAP
+                vMapUv += kitOffset;
+              #endif
+              #ifdef USE_NORMALMAP
+                vNormalMapUv += kitOffset;
+              #endif
+              #ifdef USE_ROUGHNESSMAP
+                vRoughnessMapUv += kitOffset;
+              #endif`)
+          // Diffuse sky fill from entrained air preserves the white water in
+          // the shadow of a cliff. Fade it away after sunset.
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nuniform vec2 uKitFlow; uniform float uKitNight;')
+            .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+              if (uKitFlow.y > .0) {
+                float bubbles = smoothstep(.18,.7,diffuseColor.r);
+                reflectedLight.indirectDiffuse += (1. - uKitNight) * diffuseColor.rgb * vec3(.32,.44,.49) * (.28 + bubbles);
+              }`)
+        }
         if (coat) {
           const fleece = family === 'fleece'
           shader.uniforms.uGuard = inputs.guard

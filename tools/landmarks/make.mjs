@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { recipes, landmark } from './recipes.mjs'
+import { recipes, landmark, destinations } from './recipes.mjs'
 import attractions from './attractions.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url)), OUT = join(HERE, '../../models/landmarks')
@@ -38,8 +38,8 @@ function make(ids) {
     try {
       const r = landmark(id, survey ? undefined : join(OUT, `${id}.glb`))
       const { solid } = r
-      if (sites[id]) {
-        const { at, turn, clear, quiet, stone } = sites[id]
+      if (sites[id] || destinations[id]?.at) {
+        const { at, turn, clear, quiet, stone } = sites[id] ?? destinations[id]
         places[id] = { at, turn, clear, solid, quiet, stone }
       } else if (places[id]) places[id].solid = solid
       console.log(id.padEnd(22), r.size.join(' x '), 'm,', Math.round(r.triangles / 1000), 'k triangles,', (r.bytes / 1e6).toFixed(1), 'MB,', Date.now() - t, 'ms', r.middle.join(' '))

@@ -6,10 +6,32 @@ import library from './library/index.json' with { type:'json' }
 import { prepareSurfaces, surfaceOf } from './surface.mjs'
 import { Set as Stage } from './director.mjs'
 import { paintFragment } from './paint.mjs'
-import { landmark } from '../tools/landmarks/recipes.mjs'
+import { landmark, destinations } from '../tools/landmarks/recipes.mjs'
 
 const inputs = { anisotropy:8, noise:{ value:new T.Texture() }, night:{ value:0 }, wetness:{ value:0 }, snowCover:{ value:0 } }
 const model = id => library.find(o => o.id === id)
+test('waterfall and current maps follow film time without moving shared snow or ice',()=>{
+  const time={value:7.25}, texture=new T.Texture(), keys=[]
+  for(const name of ['cascade','current','blue-ice','wind-snow']) {
+    const material=new T.MeshStandardMaterial({name,map:texture,roughnessMap:texture,normalMap:texture})
+    const mesh=new T.Mesh(new T.BufferGeometry(),material)
+    prepareSurfaces(mesh,model('niagara-falls'),1,{...inputs,time})
+    const shader={...T.ShaderLib.standard,uniforms:{}}
+    mesh.material.onBeforeCompile(shader)
+    keys.push(mesh.material.customProgramCacheKey())
+    if(name==='cascade'||name==='current') {
+      assert.equal(shader.uniforms.uKitTime,time)
+      assert.equal(shader.uniforms.uKitNight,inputs.night)
+      assert.match(shader.fragmentShader,/indirectDiffuse \+= \(1\. - uKitNight\)/)
+      assert.equal(shader.uniforms.uKitRetention.value,0)
+      for(const field of ['vMapUv','vNormalMapUv','vRoughnessMapUv'])assert.ok(shader.vertexShader.includes(`${field} += kitOffset`))
+      if(name==='cascade')assert.ok(shader.uniforms.uKitFlow.value[1]>0)
+    } else assert.equal(shader.uniforms.uKitTime,undefined)
+  }
+  assert.equal(keys[0],keys[1]);assert.notEqual(keys[0],keys[2])
+  assert.deepEqual(texture.offset.toArray(),[0,0])
+})
+
 function readDocument(file) {
   if (file.startsWith('landmarks/')) {
     const {data} = landmark(file.slice('landmarks/'.length,-4))
@@ -63,7 +85,7 @@ test('all catalog imports have a surface for each primitive and preserve their s
     }
     assert.ok(detailed, asset.id)
   }
-  assert.deepEqual(counts, { animal:18, model:17, landmark:100 })
+  assert.deepEqual(counts, { animal:18, model:17, landmark:100+Object.keys(destinations).length })
 })
 
 test('coats stop at hard or bare parts, even across a shared material', () => {

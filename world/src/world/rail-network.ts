@@ -6,6 +6,8 @@ export interface RailPose extends RailPoint { heading:number; pitch:number }
 export interface MetroCar extends RailPose { id:string; speed:number; cab:'front'|'middle'|'rear'; doors:number; travel:number; dwell?:number }
 export interface Route {
   points: RailPoint[]; distances: number[]; length:number; seed:number; direction:number; stops:{d:number;side:number}[]
+  /** True only when the two ends of the loaded track join at grade. */
+  loop?:boolean
   /** Distance and completed stops added before the original timetable origin. */
   shift?:number; priorStops?:number
 }
@@ -18,13 +20,25 @@ const random = (seed:number) => {
 const distance = (a:RailPoint,b:RailPoint) => Math.hypot(b.x-a.x,b.z-a.z)
 const order = (a:RailPoint,b:RailPoint) => a.x-b.x || a.z-b.z || a.y-b.y
 const point = (p:Float32Array,i:number):RailPoint => ({x:p[i],y:p[i+1],z:p[i+2]})
+const wrap = (d:number,length:number) => d-Math.floor(d/length)*length
+
+function closed(points:RailPoint[]) {
+  if(points.length<5)return false
+  const a=points.at(-2)!, b=points.at(-1)!, c=points[0], d=points[1]
+  if(distance(b,c)>1.3 || Math.abs(b.y-c.y)>.25)return false
+  // Avoid folding a terminus back onto itself or closing a switch at a crossing.
+  const dot=(c.x-a.x)*(d.x-c.x)+(c.z-a.z)*(d.z-c.z)
+  return dot>.54*distance(a,c)*distance(c,d)
+}
 
 function route(points: RailPoint[]): Route {
+  const loop=closed(points)
+  if(loop)points[points.length-1]=points[0]
   const distances=[0]
   for(let i=1;i<points.length;i++) distances.push(distances[i-1]+distance(points[i-1],points[i]))
   const {x,z}=points[0]
   const seed=Math.imul(Math.round(x*10),73856093)^Math.imul(Math.round(z*10),19349663)
-  return {points,distances,length:distances.at(-1)!,seed,direction:random(seed)<.5?-1:1,stops:[]}
+  return {points,distances,length:distances.at(-1)!,seed,direction:random(seed)<.5?-1:1,stops:[],loop}
 }
 
 const along = (r:Route,d:number) => r.direction>0 ? d : r.length-d
@@ -105,6 +119,7 @@ export function routes(lines:RailLine[], left:boolean, stations:MetroStation[]=[
     const points=path.slice()
     for(let end=0;end<2;end++) {
       for(;;) {
+        if(closed(points))break
         const a=points.at(-2)!, b=points.at(-1)!, len=distance(a,b)
         let next:RailPoint[]|undefined, backwards=false, best=Infinity
         for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++) {
@@ -158,10 +173,13 @@ export function routes(lines:RailLine[], left:boolean, stations:MetroStation[]=[
           : Math.cos(s.heading)*(p.z-q.z)+Math.sin(s.heading)*(q.x-p.x)
         side=Math.sign(platformSide*r.direction)
       }
-      if(stop>2.5*CAR && stop<r.length-CAR*.5) r.stops.push({d:stop,side})
+      if(r.loop) {
+        if(side && r.length>130)r.stops.push({d:wrap(stop,r.length),side})
+      } else if(stop>2.5*CAR && stop<r.length-CAR*.5) r.stops.push({d:stop,side})
     }
     r.stops.sort((a,b)=>a.d-b.d)
     r.stops=r.stops.filter((q,i,a)=>!i || q.d-a[i-1].d>130)
+    if(r.loop && r.stops.length>1 && r.stops[0].d+r.length-r.stops.at(-1)!.d<=130)r.stops.pop()
     const match=retained?.get(r)
     if(match) {
       // Anchor at the centre of shared track. A newly discovered stop inside
@@ -176,6 +194,7 @@ export function routes(lines:RailLine[], left:boolean, stations:MetroStation[]=[
 }
 
 function sample(r:Route,s:number) {
+  if(r.loop)s=wrap(s,r.length)
   const {distances:d,points:p}=r
   let lo=0, hi=d.length-1
   while (hi-lo>1) { const mid=(hi+lo)>>1; if(d[mid]>s)hi=mid;else lo=mid }
@@ -185,8 +204,9 @@ function sample(r:Route,s:number) {
 
 export function railPose(r:Route,s:number,direction=1): RailPose {
   // Align each rigid carriage between its bogies, including on a grade.
+  if(r.loop)s=wrap(s,r.length)
   const a=sample(r,s-5.8*direction), b=sample(r,s+5.8*direction)
-  const centre=s>5.8 && s<r.length-5.8 ? {x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2} : sample(r,s)
+  const centre=r.loop || s>5.8 && s<r.length-5.8 ? {x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2} : sample(r,s)
   return {...centre,heading:Math.atan2(b.x-a.x,a.z-b.z),pitch:Math.atan2(b.y-a.y,distance(a,b))}
 }
 
@@ -195,8 +215,18 @@ export function departures(r:Route,time:number,seed:number): MetroCar[] {
   const salt=r.seed^seed, speed=12+random(salt+1)*6, spacing=320+random(salt+2)*220
   const approach=54, dwell=5, delay=approach*2+speed*dwell
   const shift=r.shift??0, offset=time*speed+random(salt+3)*spacing+shift+(r.priorStops??0)*delay, cars:MetroCar[]=[]
-  for(let i=Math.floor(-offset/spacing)-1;i<=Math.ceil((r.length+CAR*COUNT+r.stops.length*delay-offset)/spacing);i++) {
-    let head=offset+i*spacing+(random(salt+Math.imul(i,47017)+7)-.5)*spacing*.28
+  // On rings the *same* consists come back. Start a lap at the beginning of
+  // braking for the first stop so a dwell can straddle the polyline seam.
+  const period=r.length+r.stops.length*delay, origin=r.stops.length?r.stops[0].d-approach:0
+  const first=r.loop?0:Math.floor(-offset/spacing)-1
+  const last=r.loop?Math.max(1,Math.floor(period/spacing))-1:Math.ceil((period+CAR*COUNT-offset)/spacing)
+  for(let i=first;i<=last;i++) {
+    let head:number, laps=0
+    if(r.loop) {
+      const clock=offset+i*period/(last+1)-origin
+      laps=Math.floor(clock/period)
+      head=origin+clock-laps*period
+    } else head=offset+i*spacing+(random(salt+Math.imul(i,47017)+7)-.5)*spacing*.28
     let v=speed, doors=0, dwellAt:number|undefined
     for(const stop of r.stops) {
       const elapsed=head-stop.d+approach
@@ -212,8 +242,8 @@ export function departures(r:Route,time:number,seed:number): MetroCar[] {
     }
     for(let j=0;j<COUNT;j++) {
       const d=head-j*CAR
-      if(d<CAR/2 || d>r.length-CAR/2)continue
-      cars.push({...railPose(r,along(r,d),r.direction),id:`${r.seed}:${i}:${j}`,speed:v,doors,dwell:dwellAt,travel:d-shift,cab:j===0?'front':j===COUNT-1?'rear':'middle'})
+      if(!r.loop && (d<CAR/2 || d>r.length-CAR/2))continue
+      cars.push({...railPose(r,along(r,d),r.direction),id:`${r.seed}:${i}:${j}`,speed:v,doors,dwell:dwellAt,travel:d+laps*r.length-shift,cab:j===0?'front':j===COUNT-1?'rear':'middle'})
     }
   }
   return cars

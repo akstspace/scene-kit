@@ -89,8 +89,11 @@ async function mapped(route, map) {
 /** Famous places by the name they have in the library: 'taj-mahal' is a spot in front of it. Everything else stays as it is. */
 export const landmarks = () => JSON.parse(readFileSync(join(LIB, 'landmarks.json'), 'utf8'))
 export function spot(place) {
-  const l = typeof place === 'string' && !/^-?\d/.test(place) && landmarks()[place]; if (!l) return place
-  const a = (l.turn * Math.PI) / 180, far = Math.min(400, 25 + Math.max(...l.clear.map((r) => (r.length < 4 ? r[2] : r[3] / 2)))), lat = l.at[0] + (Math.cos(a) * far) / 111320
+  if(typeof place!=='string' || /^-?\d/.test(place))return place
+  const table=landmarks()
+  if(!Object.hasOwn(table,place))return place
+  const l=table[place]
+  const a = (l.turn * Math.PI) / 180, far = Math.min(400, 25 + Math.max(...l.clear.map((r) => (r.length < 4 ? r[2] : r[3] / 2) - Math.min(0,r[1])))), lat = l.at[0] + (Math.cos(a) * far) / 111320
   return `${lat.toFixed(5)},${(l.at[1] + (Math.sin(a) * far) / 111320 / Math.cos((lat * Math.PI) / 180)).toFixed(5)}`
 }
 export const launch = () => chromium.launch({ headless: true })

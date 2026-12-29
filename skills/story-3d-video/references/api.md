@@ -122,6 +122,7 @@ The renderer starts with the base values in [effects.json](../../../kit/effects.
 | `S.shoot(from, to, fov, roll)` | `{ d, s, y }` to the same, a person or a thing |
 | `S.focusAt(a, b, pull)` | After `S.shoot` or `S.orbit`, focus on point `a` or pull from `a` to `b` with `pull` from 0 to 1. Use `{ d, s, y }` or `{ x, z, y }` points in metres. Call each frame for moving subjects. Set a positive `aperture` to see the blur. |
 | `S.sight('taj-mahal')` | The landmark that stands near this place, for `S.orbit` and `S.shoot`; `.room` is a distance from which all of it is in the picture. `kit search --kind landmark` |
+| `S.vista('mount-everest', angle, zoom)` | Frame a mapped sight or a placed model from its suggested viewpoint. `angle` adds degrees around the subject (default 0); `zoom` multiplies its apparent size (default 1). `kit destinations` lists the mapped IDs, including airport and landscape scenes. Natural terrain is compressed into scenic sections. Keep the default viewing range for wide shots. |
 | `S.orbit(to, angle, far, y, fov, side)` | From `far` metres: angle 0 looks them in the face, 90 from their right, 180 from behind. `side` moves them out of the middle |
 | `S.tag('bubble' or 'label', on, text, up, aside)` | Words that stick to somebody; `.show` 0..1 brings them in |
 | `S.add('title' / 'card' / 'clock' / 'fade' / 'end', html)` | Words on the screen; set `.style.opacity` |
@@ -138,6 +139,8 @@ For a local recording with measured silent padding, `trim: [.08, .42]` removes .
 By default the street geometry is held for each take. For long travelling shots that need new scenery, set `lockScene: false` on the shot and check for visible detail changes. Crowd clearance runs during pre-roll. Set `clearCrowd: false` on the film to leave the opening crowd alone. `traffic: 0` removes moving traffic; parked cars remain.
 
 ### Mapped metro
+
+When a complete loop is loaded, trains circulate through its join with continuous wheel travel and the same carriage IDs. Stops can straddle that join. A route missing a section uses the open-line timetable until the missing piece arrives.
 
 Metro trains run automatically on eligible mapped tracks. Use `metro:false` on the film or shot to disable trains while keeping the infrastructure, or `metroSeed:17` to vary the departure times. Keep the same seed, loaded map and continuous `startTime` for a matched train pass over multiple cuts. At matched stations the train brakes, opens its platform-side doors, dwells and departs. Train motion is independent of the road `traffic` setting. With street crowd on, a driver rides in the leading cab, passengers sit in the cars, people wait on the platform, and figures cross the open doors during the dwell; `crowd: 0` keeps only the drivers. All of it follows the film clock, so seeks and cuts stay deterministic.
 

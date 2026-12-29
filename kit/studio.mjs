@@ -153,7 +153,7 @@ export async function look(entries, out) {
 
 /** A street before anything is written: pictures with metres on them, and the numbers. */
 export async function scout(place, out, month = 6) {
-  const sight = landmarks()[place] && place; place = spot(place)
+  const sight = Object.hasOwn(landmarks(),place) && place; place = spot(place)
   const map = join(KIT, 'cache', 'maps', place.replace(/[^\d.,-]/g, '')); mkdirSync(map, { recursive: true }); const s = await serve(), b = await launch(), dir = mkdtempSync(join(tmpdir(), 'kit-'))
   try {
     const p = await open(b, s.url, { place, size: [960, 540], map, month, film: true })
@@ -165,7 +165,14 @@ export async function scout(place, out, month = 6) {
     }, place)
     const files = []; if (sight) await p.evaluate(() => S.ready())
     for (const [i, js] of ['S.shoot({ d: -8, s: 0, y: 16 }, { d: 26, s: 0, y: 0 }, 55)', 'S.shoot({ d: 28, s: 0.1, y: 75 }, { d: 29, s: 0, y: 0 }, 50)', 'S.shoot({ d: 0, s: S.pavement("right", 4), y: 1.6 }, { d: 20, s: S.pavement("right", 20), y: 1.4 }, 50)', 'S.shoot({ d: 0, s: S.pavement("left", 4), y: 1.6 }, { d: 20, s: S.pavement("left", 20), y: 1.4 }, 50)'].map((q, i) => (sight && i > 1 ? `S.orbit(S.sight('${sight}'), ${i === 2 ? 12 : -40}, S.sight('${sight}').room * ${i === 2 ? 1 : 1.25}, ${i === 2 ? 2 : 8}, 55)` : q)).entries()) {
-      await p.evaluate(([js, tags]) => { marks.forEach((m) => (m.show = tags ? 1 : 0)); (0, eval)(js); for (let i = 0; i < 24; i++) S.step(i === 23) }, [js, i < 2]); const f = join(dir, `${i}.jpg`); await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); files.push(f)
+      await p.evaluate(([js, i, id]) => {
+        const scenic=id && S.library.get(id)?.view
+        marks.forEach(m=>{m.show=!scenic && i<2?1:0})
+        if(scenic)S.vista(id,[0,-32,23,48][i],[1,1.08,1.4,.85][i])
+        else (0,eval)(js)
+        for(let frame=0;frame<24;frame++)S.step(frame===23)
+      }, [js,i,sight])
+      const f=join(dir,`${i}.jpg`);await p.screenshot({path:f,type:'jpeg',quality:90});files.push(f)
     }
     mkdirSync(dirname(resolve(out)), { recursive: true }); tile(files, out, 2, '960:540'); const { isoAt } = await import('./library/who.mjs'); return { place, country: isoAt(...place.split(',').map(Number)), ...facts, picture: out }
   } finally { await b.close(); s.close(); rmSync(dir, { recursive: true, force: true }) }

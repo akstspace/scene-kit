@@ -11,6 +11,8 @@ Scene Kit's source code is distributed under the [MIT license](LICENSE). Keep th
 
 ## Library
 
+- **Landscapes and transport:** Scene Kit contributors authored the compact reliefs, terminal scenes and forecourt models. Map anchors are approximate public locations. The eight repeating textures `alpine-rock`, `wind-snow`, `red-strata`, `green-cliff`, `blue-ice`, `coral-shallows`, `apron` and `enamel` in `tools/landmarks/textures/` were generated from text using OpenAI image generation in Codex. Contributors blended opposite edges, normalized colour and derived normal and roughness maps for the self-contained models. [Output terms](https://openai.com/policies/terms-of-use/#content) · [Service terms](https://openai.com/policies/service-terms/). To the extent rights apply, these assets and their model thumbnails are provided under the [project MIT license](LICENSE); retain its copyright and permission notice.
+
 - [Poly Haven](https://polyhaven.com/license) — CC0 models and surface materials, including street furniture, the armchair, the covered car and the utilities in `models/`. Some images have been resized, renamed or stripped of authoring metadata.
 - [Quaternius](https://quaternius.com/packs/ultimateanimatedanimals.html) — Ultimate Animated Animal Pack and [Farm Animal Pack](https://poly.pizza/bundle/Farm-Animal-Pack-1kUvRTPLzT), CC0. The animal files are named for their library IDs.
 - `world/src/textures/guard.webp` is an original AI-generated guard hair study processed into a seamless linear data map. Its 1024² luminance samples have mean 127 and standard deviation 38 in bytes.
