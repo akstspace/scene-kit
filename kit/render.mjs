@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 // Films a script. Called by kit.mjs (sheet, draft, render); see there for the options.
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { LIB, STUDIO, launch, open, serve, checkShaders } from './stage.mjs'
+import { candidates, machine, selectCPU, checkDriver } from './cpu.mjs'
+import { CompositeRequired, pixelPipe, screenshot } from './capture.mjs'
+import { atomicFile, digest, shotCache, shotKeys } from './shot-cache.mjs'
 import { captionDuration, online, speak, speechEnabled } from './voice.mjs'
 import { mediaTool } from './programs.mjs'
 import { load } from './load.mjs'
@@ -75,11 +78,43 @@ if (!inspect && !flag('sheet') && shots.some(s => s.vehicleAudio.gain)) {
   const { vehicleBank } = await import('./vehicle-mix.mjs')
   vehicleBank()
 }
-const stage = await serve(file)
-async function shoot(s) {
-  const b = await launch()
+const t0 = Date.now()
+const cpu = value('cpu') === 'true' ? 'auto' : value('cpu')
+const capture = value('capture') ?? (cpu ? 'auto' : 'png')
+if (!['auto', 'png'].includes(capture)) throw Error('Choose --capture auto or png')
+const refresh = flag('refresh'), cacheDir = join(OUT, '.shot-cache')
+const cache = (refresh || flag('incremental')) && !inspect && !flag('sheet') && shotCache(cacheDir)
+const choices = cpu ? candidates() : {}, system = (cache || cpu) && machine(choices)
+let renderer = 'default'
+if (cpu) {
+  const profile = join(cacheDir, 'cpu-' + digest(JSON.stringify([cpu, system])) + '.txt')
+  if (cache && !refresh) {
+    try { renderer = readFileSync(profile, 'utf8') } catch { /* first run */ }
+  }
+  if (!Object.hasOwn(choices, renderer) || (cpu !== 'auto' && cpu !== renderer)) {
+    renderer = await selectCPU(cpu, choices)
+    if (cache) atomicFile(profile, renderer)
+  }
+  console.log('CPU renderer', renderer)
+}
+const keys = cache && shotKeys(file, film, {
+  W, H, FPS, draft, capture, renderer, system, encoder: statSync(mediaTool('ffmpeg')).mtimeMs
+})
+const movie = s => join(TMP, s.id + '.mp4')
+const todo = []
+for (const s of shots) {
+  if (cache && !refresh && cache.restore(keys.get(s), movie(s), s)) console.log(s.id, 'cached')
+  else todo.push(s)
+}
+todo.sort((a,b) => b.long - a.long)
+const stage = todo.length && await serve(file)
+async function shoot(b, context, s, composite = false) {
+  const p = await open(b, stage.url, { context, place: film.place ?? STUDIO, size: [W, H], map: MAP, month: film.month, name: s.id, film: true, studio: !!film.studio, foliage: film.foliage, cast: film.castSlots, range: film.range, quality: film.quality })
   try {
-    const p = await open(b, stage.url, { place: film.place ?? STUDIO, size: [W, H], map: MAP, month: film.month, name: s.id, film: true, studio: !!film.studio, foliage: film.foliage, cast: film.castSlots, range: film.range, quality: film.quality })
+    if (cpu) checkDriver(renderer, await p.evaluate(() => {
+      const gl = gt.renderer.getContext()
+      return gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)
+    }))
     await p.evaluate(async ([id, fps, cues, long, settle, file, characters, inspect, audio]) => {
       const { Set } = await import('/kit/director.mjs'), film = { ...(await import(`/film/${file}`)).default, characters }, shot = film.shots.find((q) => q.id === id), S = (window.S = new Set(film, fps, await (await fetch('/library/index.json')).json()))
       await S.start()
@@ -128,6 +163,7 @@ async function shoot(s) {
       if (pre) S.simulation?.runtime?.rehearse(1/fps)
       if (!film.studio && shot.lockScene !== false) gt.lockScene()
       gt.resetExposure(shot.exposure ?? film.exposure)
+      if (shot.staticScene === true) gt.fixedStudio(true)
       if (shot.weatherSound ?? film.weatherSound) window.conditions = []
       const vehicles = audio?.gain && (await import('/kit/vehicle-tracks.mjs')).vehicleRecorder(S, audio.autoHorns)
       if (vehicles) window.vehicleTake = vehicles.finish
@@ -162,23 +198,41 @@ async function shoot(s) {
       const want = [0.12, 0.5, 0.9].map((k) => Math.floor(k * (s.frames - 1)))
       for (let i = 0; i <= want[2]; i++) { const k = want.indexOf(i); await p.evaluate(([n, d]) => take(n, d), [i, k >= 0]); if (k >= 0) await p.screenshot({ path: join(TMP, `sheet-${String(film.shots.indexOf(s)).padStart(2, '0')}-${k}.jpg`), type: 'jpeg', quality: 88 }) }
     } else {
-      const f = join(TMP, `${s.id}.mp4`)
+      const f = movie(s)
+      const raw = capture === 'auto' && !draft && !composite && film.studio &&
+        (film.captions === false || !s.cues.length) &&
+        await p.evaluate(() => S.layer.childNodes.length === 1 && S.layer.firstChild === S.sub)
+      const png = !raw && !draft && capture === 'auto' && await screenshot(p)
+      const input = raw ? ['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', W + 'x' + H]
+        : ['-f', 'image2pipe', '-c:v', draft ? 'mjpeg' : 'png']
+      const pipe = raw && pixelPipe(stage, W, H)
+      console.log(s.id, raw ? 'RGB' : draft ? 'JPEG' : 'composited PNG')
       // Frames arrive serially from Chromium. Bound the decoder and converter
       // too, so they don't buffer several full-size captures per logical CPU.
-      const x = spawn(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-filter_threads', '1', '-threads', '1', '-f', 'image2pipe', '-c:v', draft ? 'mjpeg' : 'png', '-r', String(FPS), '-i', '-', '-c:v', 'libx264', '-threads', '1', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(FPS), f], { stdio: ['pipe', 'ignore', 'inherit'] })
+      const x = spawn(mediaTool('ffmpeg'), ['-v', 'error', '-y', '-filter_threads', '1', '-threads', '1', ...input, '-r', String(FPS), '-i', '-', '-c:v', 'libx264', '-threads', '1', '-preset', 'medium', '-crf', '17', '-pix_fmt', 'yuv420p', '-r', String(FPS), f], { stdio: ['pipe', 'ignore', 'inherit'] })
       const done = new Promise((ok, no) => {
         x.once('error', no)
         x.once('close', (code, signal) => code === 0 ? ok() : no(new Error(`ffmpeg stopped: ${signal ?? code}`)))
       })
       async function* pictures() {
         for (let i = 0; i < s.frames; i++) {
-          await p.evaluate((n) => take(n), i)
-          checkShaders(p)
-          yield await p.screenshot(draft ? { type: 'jpeg', quality: 95 } : { type: 'png' })
+          if (pipe) {
+            const bytes = await pipe.frame(p, i)
+            checkShaders(p)
+            yield bytes
+          } else {
+            await p.evaluate((n) => take(n), i)
+            checkShaders(p)
+            yield png ? await png() : await p.screenshot(draft ? { type: 'jpeg', quality: 95 } : { type: 'png' })
+          }
         }
       }
       try { await Promise.all([done, pipeline(pictures(), x.stdin)]) }
-      finally { if (x.exitCode === null && x.signalCode === null) x.kill() }
+      finally {
+        if (pipe) pipe.close()
+        if (x.exitCode === null && x.signalCode === null) x.kill()
+        await done.catch(() => {})
+      }
     }
     checkShaders(p)
     s.impacts = await p.evaluate(() => window.S.simulation?.cues ?? [])
@@ -187,12 +241,32 @@ async function shoot(s) {
     if (s.weatherGain) s.conditions = await p.evaluate(() => window.conditions)
     if (s.vehicleAudio.gain && !flag('sheet')) s.vehicles = await p.evaluate(() => window.vehicleTake())
     if (inspect) s.physics = await p.evaluate(() => window.physicsTrace)
-    console.log(`${s.id} done`)
+    const reused = s.staticScene && await p.evaluate(() => gt.reusedFrames)
+    console.log(s.id, 'done' + (reused ? ` (${reused} static frames reused)` : ''))
+  } finally { await p.close() }
+}
+
+// Keep GPU process, shader and resource caches warm. A fresh page owns each
+// simulation and random stream, including retries after late DOM overlays.
+async function worker() {
+  const b = await launch(choices[renderer])
+  try {
+    const context = await b.newContext({ viewport: { width: W, height: H } })
+    for (let s; (s = todo.shift()); ) {
+      try { await shoot(b, context, s) }
+      catch (e) {
+        if (!(e instanceof CompositeRequired)) throw e
+        console.log(s.id, 'retrying with page overlays')
+        await shoot(b, context, s, true)
+      }
+      if (cache) cache.store(keys.get(s), movie(s), s)
+    }
   } finally { await b.close() }
 }
-const todo = [...shots].sort((a, b) => b.long - a.long), t0 = Date.now()
-try {
-  await Promise.all(Array.from({ length: Math.min(jobs, shots.length) }, async () => { for (let s; (s = todo.shift()); ) await shoot(s) }))
+if (stage) try {
+  const results = await Promise.allSettled(Array.from({ length: Math.min(jobs, todo.length) }, worker))
+  const failed = results.find(r => r.status === 'rejected')
+  if (failed) throw failed.reason
 } finally { stage.close() }
 if (inspect) {
   const shot = shots[0]

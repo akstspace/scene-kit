@@ -40,6 +40,7 @@ export async function check(path) {
   if (film.compass !== undefined && (typeof film.compass !== 'boolean' || (film.compass && film.studio))) errors.push('compass requires a mapped location and a boolean value')
   if (film.foliage !== undefined && typeof film.foliage !== 'boolean') errors.push('foliage must be true or false')
   for (const q of [film, ...film.shots]) {
+    if (q.staticScene !== undefined && (q === film || typeof q.staticScene !== 'boolean' || (q.staticScene && !film.studio))) errors.push('staticScene must be a boolean on a studio shot')
     if (q.metro !== undefined && typeof q.metro !== 'boolean') errors.push(`${q.id ?? 'film'}: metro must be true or false`)
     if (q.metroSeed !== undefined && !(Number.isInteger(q.metroSeed) && q.metroSeed>=0 && q.metroSeed<=0xffffffff)) errors.push(`${q.id ?? 'film'}: metroSeed must be an unsigned 32-bit integer`)
     if (q.umbrella !== undefined && typeof q.umbrella !== 'boolean') errors.push(`${q.id ?? 'film'}: umbrella must be true or false`)

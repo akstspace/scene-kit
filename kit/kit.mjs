@@ -50,10 +50,12 @@ Films
   frames <film.mjs>          inspect one shot as full-size PNGs   --only shot --at 0,7-12,42
   draft <film.mjs>           small and fast, with sound      render <film.mjs>   the real one
                              --only shot,shot   --vertical   --square   --jobs N (default 1)
+                             --cpu auto|mesa|swiftshader   --capture auto|png
+                             --incremental   --refresh (rebuild shot cache)
                              --online-voices (only after the user has said yes: the words of the film leave this computer)
   doctor                     is everything installed`
 
-const [cmd = 'help', ...rest] = process.argv.slice(2), opts = {}, words = [], FLAGS = ['json', 'materials', 'moves', 'look', 'vertical', 'square', 'keep', 'flat', 'force', 'again', 'online-voices']
+const [cmd = 'help', ...rest] = process.argv.slice(2), opts = {}, words = [], FLAGS = ['json', 'materials', 'moves', 'look', 'vertical', 'square', 'keep', 'flat', 'force', 'again', 'incremental', 'refresh', 'online-voices']
 for (let i = 0; i < rest.length; i++) { const a = rest[i]; if (!a.startsWith('--')) { words.push(a); continue } const [k, v] = a.slice(2).split(/=(.*)/s); opts[k] = v ?? (FLAGS.includes(k) || rest[i + 1] === undefined || rest[i + 1].startsWith('--') ? true : rest[++i]) }
 const say = (data, text) => console.log(opts.json ? JSON.stringify(data, null, 1) : text), stop = (t) => { throw new Error(t) }, need = (t) => words[0] ?? stop(t)
 const metres = (q) => (q.tall ? `${q.tall} m tall` : q.size?.length === 3 ? `${q.size.map((v) => (v < 0.1 ? v.toFixed(2) : v.toFixed(1))).join(' x ')} m` : q.size ? `${q.size[0]} m a repeat` : 'own units, give tall')
@@ -190,7 +192,7 @@ const DO = {
 }
 async function run(...more) {
   const f = film(), { check } = await import('./check.mjs'), r = await check(f); for (const e of r.errors) console.error(`WRONG  ${e}`); if (r.errors.length && !opts.force) { console.error('Nothing was rendered. Put these right first.'); process.exitCode = 1; return } for (const e of r.warnings) console.error(`look   ${e}`)
-  const p = spawn(process.execPath, [join(HERE, 'render.mjs'), f, ...more, ...['only', 'jobs'].flatMap((k) => (opts[k] !== undefined ? [`--${k}`, String(opts[k])] : [])), ...['vertical', 'square', 'keep', 'online-voices'].flatMap((k) => (opts[k] ? [`--${k}`] : []))], { stdio: 'inherit' }); process.exitCode = await new Promise((ok) => p.on('close', ok))
+  const p = spawn(process.execPath, [join(HERE, 'render.mjs'), f, ...more, ...['only', 'jobs', 'cpu', 'capture'].flatMap((k) => (opts[k] !== undefined ? [`--${k}`, String(opts[k])] : [])), ...['vertical', 'square', 'keep', 'incremental', 'refresh', 'online-voices'].flatMap((k) => (opts[k] ? [`--${k}`] : []))], { stdio: 'inherit' }); process.exitCode = await new Promise((ok) => p.on('close', ok))
 }
 try {
   if (!DO[cmd]) stop(`There is no command "${cmd}".\n\n${HELP}`); await DO[cmd]() } catch (e) { console.error(opts.json ? JSON.stringify({ error: e.message }) : e.message); process.exitCode = 1 }

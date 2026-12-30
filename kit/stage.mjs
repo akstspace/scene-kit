@@ -23,7 +23,7 @@ export async function serve(film) {
   const home = film && dirname(film)
   // The generated files have the same URLs as the portable GLB exports.
   // Build on demand and share recent files between shots on this server.
-  const built = new Map()
+  const built = new Map(), frames = new Map()
   let retained = 0
   async function building(id) {
     const { recipes, landmark } = await import('../tools/landmarks/recipes.mjs')
@@ -42,6 +42,7 @@ export async function serve(film) {
   }
   const server = createServer(async (q, r) => {
     try {
+      if (frames.has(q.url)) return await frames.get(q.url)(q, r)
       const p = decodeURIComponent(new URL(q.url, 'http://x').pathname), [, top, ...rest] = p.split('/'), tail = rest.join('/')
       let f = null
       if (top === 'film' && home) f = inside(home, tail)
@@ -54,7 +55,7 @@ export async function serve(film) {
         if (id) {
           const bytes = await building(id)
           if (bytes) {
-            r.writeHead(200, { 'content-type': TYPES['.glb'], 'content-length': bytes.length })
+            r.writeHead(200, { 'cache-control': 'private, max-age=3600', 'content-type': TYPES['.glb'], 'content-length': bytes.length })
             return r.end(bytes)
           }
         }
@@ -63,14 +64,14 @@ export async function serve(film) {
       else if (top === 'tex') f = inside(MATERIALS, tail)
       else f = inside(STAGE, p === '/' ? 'index.html' : p)
       if (!f || !existsSync(f) || !statSync(f).isFile()) { r.writeHead(404); return r.end() }
-      r.writeHead(200, { 'content-type': TYPES[extname(f).toLowerCase()] ?? 'application/octet-stream' })
+      r.writeHead(200, { 'cache-control': 'private, max-age=3600', 'content-type': TYPES[extname(f).toLowerCase()] ?? 'application/octet-stream' })
       // Browsers cannot find a module by its bare name.
       if (top === 'three' && f.includes('jsm')) return r.end(readFileSync(f, 'utf8').replace(/from 'three'/g, "from '/three/build/three.module.js'"))
       createReadStream(f).pipe(r)
     } catch (e) { r.writeHead(502, { 'content-type': 'text/plain' }); r.end(e.message) }
   }).listen(0, '127.0.0.1')
   await new Promise((ok) => server.once('listening', ok))
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }
+  return { frames, url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }
 }
 
 /**
@@ -96,7 +97,7 @@ export function spot(place) {
   const a = (l.turn * Math.PI) / 180, far = Math.min(400, 25 + Math.max(...l.clear.map((r) => (r.length < 4 ? r[2] : r[3] / 2) - Math.min(0,r[1])))), lat = l.at[0] + (Math.cos(a) * far) / 111320
   return `${lat.toFixed(5)},${(l.at[1] + (Math.sin(a) * far) / 111320 / Math.cos((lat * Math.PI) / 180)).toFixed(5)}`
 }
-export const launch = () => chromium.launch({ headless: true })
+export const launch = options => chromium.launch({ headless: true, ...options })
 // WebGL can reject an individual material while the rest of the scene,
 // including the encoder, continues normally. Record the first failure, even
 // if the renderer later selects a working variant with a different sky.
@@ -117,9 +118,9 @@ export function checkShaders(page) {
 }
 
 /** A page with the world at `place`, landed and with its people. `month` 1 to 12 decides what they wear. */
-export async function open(browser, base, { place = STUDIO, size: [width, height], map, month = 6, name = '', film = false, studio = false, foliage = true, cast, range, quality = 'high' }) {
+export async function open(browser, base, { context, place = STUDIO, size: [width, height], map, month = 6, name = '', film = false, studio = false, foliage = true, cast, range, quality = 'high' }) {
   place = spot(place)
-  const p = await browser.newPage({ viewport: { width, height } }), tell = (t) => console.error(name ? `[${name}] ${t}` : t)
+  const p = context ? await context.newPage() : await browser.newPage({ viewport: { width, height } }), tell = (t) => console.error(name ? `[${name}] ${t}` : t)
   if (film) watchShaders(p, name || 'film')
   p.on('pageerror', (e) => tell(e.message)); p.on('console', (m) => m.type() === 'error' && !/503/.test(m.text()) && tell(m.text().slice(0, 1500)))
   // The same luck and the same month every time, so that a frame can be made again, also next year.
@@ -135,7 +136,16 @@ export async function open(browser, base, { place = STUDIO, size: [width, height
     const then = new Date(2026, month - 1, 15).getTime(); globalThis.Date = class extends Date { constructor(...v) { v.length ? super(...v) : super(then) } }
   }, month)
   // Studio shots use a country for casting but never need network tiles.
-  await p.route(/openfreemap\.org|interpreter/, (r) => studio ? r.fulfill({ status: 503, body: '' }) : mapped(r, map))
+  if (context) {
+    await context.clearCookies()
+    await p.addInitScript(() => localStorage.clear())
+  }
+  if (context && studio) {
+    // Playwright routing disables HTTP caching and intercepts large pixel uploads.
+    const network = await context.newCDPSession(p)
+    await network.send('Network.enable')
+    await network.send('Network.setBlockedURLs', { urls: ['*openfreemap.org*', '*interpreter*'] })
+  } else await p.route(/openfreemap\.org|interpreter/, (r) => studio ? r.fulfill({ status: 503, body: '' }) : mapped(r, map))
   await p.goto(`${base}/?debug&quality=${quality}&range=${range ?? ''}${film ? '&film' : ''}${studio ? '&studio' : ''}${studio && foliage === false ? '&noPlants' : ''}${film && cast ? `&cast=${cast}` : ''}#${place},run`, { timeout: 60000 })
   if (film) {
     // Let map and cast loading advance without queuing expensive GPU draws.

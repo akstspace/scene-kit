@@ -127,14 +127,24 @@ export class Set {
     const aspect=this.aspect??16/9, slope=.88*Math.tan(23*Math.PI/180)*(this.tall?1.6:1)
     let reach
     if(fit) {
-      const ca=Math.cos(a), sa=Math.sin(a), c=fit.center
-      let distance=0
-      for(const p of fit.positions)for(let i=0;i<p.count;i++) {
-        const u=p.getX(i)-c.x, v=p.getY(i)-c.y, w=p.getZ(i)-c.z
-        const near=ca*w-sa*u, side=ca*u+sa*w
-        distance=Math.max(distance,ce*near+se*v+Math.max(Math.abs(side)/aspect,Math.abs(ce*v-se*near))/slope)
+      // A camera move may ask for the same silhouette every tick. Keep one
+      // fit per model and invalidate it on lens, angle or buffer changes.
+      const key=[a,pitch,aspect,slope,fit.center.x,fit.center.y,fit.center.z,
+        ...fit.positions.map(p=>p.data?.version??p.version)]
+      const cache=fit.last
+      if(cache && cache.key.length===key.length && key.every((v,i)=>v===cache.key[i]) &&
+          fit.positions.every((p,i)=>p===cache.positions[i])) reach=cache.distance*k
+      else {
+        const ca=Math.cos(a), sa=Math.sin(a), c=fit.center
+        let distance=0
+        for(const p of fit.positions)for(let i=0;i<p.count;i++) {
+          const u=p.getX(i)-c.x, v=p.getY(i)-c.y, w=p.getZ(i)-c.z
+          const near=ca*w-sa*u, side=ca*u+sa*w
+          distance=Math.max(distance,ce*near+se*v+Math.max(Math.abs(side)/aspect,Math.abs(ce*v-se*near))/slope)
+        }
+        fit.last={key,positions:fit.positions.slice(),distance}
+        reach=distance*k
       }
-      reach=distance*k
     } else {
       const span=Math.hypot(w,d)
       reach=(span*ce+h*se+Math.max(span/aspect,h*ce+span*se)/slope)/2

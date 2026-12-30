@@ -181,6 +181,7 @@ ${BLOOM_COMPOSITE}
     const s = this.gl.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(2, s.x), h = Math.max(2, s.y)
     if (w === this.w && h === this.h && tier.samples === this.samples) return
     this.w = w; this.h = h; this.samples = tier.samples
+    this.staticView = undefined
     this.main?.depthTexture?.dispose()
     this.main?.dispose()
     const depthTexture = new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type)
@@ -213,14 +214,29 @@ ${BLOOM_COMPOSITE}
     return gain || 'auto'
   }
 
+  // Only the director can promise immutable geometry, materials and lights.
+  // Retain linear colour and depth, never the final (time-dependent) frame.
+  private staticView?: string
+  reusedFrames = 0
+  invalidateView() { this.staticView = undefined }
   private toSun = new THREE.Vector3()
-  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, tier: Tier, sharp = 0, captureReady = false, rain?: Precipitation, road?: RoadEffects) {
+  render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, tier: Tier, sharp = 0, captureReady = false, rain?: Precipitation, road?: RoadEffects, fixedLighting?: string) {
     const { gl } = this
     this.fit(tier)
-    gl.setRenderTarget(this.main)
-    if (roadAir.uShadowN.value) renderCache(() => gl.render(scene, camera))
-    else gl.render(scene, camera)
-    road?.bindShadows()
+    let key: string | undefined
+    if (fixedLighting !== undefined && !rain && !roadAir.uShadowN.value) {
+      camera.updateWorldMatrix(true, false)
+      key = [fixedLighting, camera.layers.mask, ...camera.matrixWorld.elements, ...camera.projectionMatrix.elements].join(',')
+    }
+    if (key !== undefined && key === this.staticView) this.reusedFrames++
+    else {
+      this.invalidateView()
+      gl.setRenderTarget(this.main)
+      if (roadAir.uShadowN.value) renderCache(() => gl.render(scene, camera))
+      else gl.render(scene, camera)
+      road?.bindShadows()
+      this.staticView = key
+    }
 
     const auto = gl.autoClear, { w, h } = this
     gl.autoClear = false

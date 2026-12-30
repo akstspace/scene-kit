@@ -91,8 +91,9 @@ const player = new THREE.Group(), runner = new Runner(), cyclist = new Cyclist()
 player.add(camera, runner.group, cyclist.group)
 scene.add(player)
 const sky = new Sky(scene, tier.shadow)
+let fixedStudio = false
 const staticShadows = new ShadowCache()
-renderer.domElement.addEventListener('webglcontextrestored',staticShadows.reset)
+renderer.domElement.addEventListener('webglcontextrestored', () => { staticShadows.reset(); pipeline.invalidateView() })
 const pipeline = new Pipeline(renderer, film, studio), lamps = new LampLights()
 const road = renderCache(() => new RoadEffects())
 scene.add(road.group)
@@ -729,7 +730,9 @@ function tick(ms: number, draw = true, filmTime?: number) {
         return field
       })
     }
-    pipeline.render(scene, camera, tier, scale < 1 ? 0.12 : 0, manual && landed, drops, road)
+    const fixed = fixedStudio && !probe && !receivers.size && !wet && !reflection && !drops
+      ? [quality, hour, indoor, scene.environmentIntensity, outsideRain, outsideWetness, outsideSnow].join(',') : undefined
+    pipeline.render(scene, camera, tier, scale < 1 ? 0.12 : 0, manual && landed, drops, road, fixed)
   } catch (error) {
     staticShadows.reset()
     throw error
@@ -947,6 +950,11 @@ function hud(ms: number, pose: Pose, distance: number) {
     metro(enabled: boolean, seed: number) { if(world) {world.metro.enabled=enabled;world.metro.seed=seed>>>0} },
     weather: setWeather,
     waveOffset(x:number,z:number,time:number) { return waveOffset(x,z,time,studio ? .4 : waterLook.rough.value) },
+    fixedStudio(enabled: boolean) {
+      fixedStudio = !!(enabled && film && studio)
+      pipeline.invalidateView()
+    },
+    get reusedFrames() { return pipeline.reusedFrames },
     resetExposure(gain?: number | 'auto') { pipeline.resetExposure(gain) },
     waves: configureWaves,
     effects(options: Effects, eye: { x:number; y:number; z:number }) {

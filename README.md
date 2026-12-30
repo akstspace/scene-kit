@@ -24,6 +24,20 @@ Look in `films/sample/out/`. Edit the script, then use `render` in place of `dra
 
 For a first-person view on an outdoor set, set `umbrella: true, weather: 'storm'` on a film or shot. Use a wide lens to see the articulated grip, cuff and moving streams from the canopy. [Umbrella and rain controls](skills/story-3d-video/references/weather.md#first-person-umbrella)
 
+## CPU rendering and repeat edits
+
+```sh
+"$kit" render films/sample/film.mjs --cpu auto --incremental
+```
+
+- `--cpu auto` checks WebGL2 readback and times a small shader on SwiftShader and any available Mesa lavapipe driver. It uses the fastest passing candidate for the film. The probe estimates performance on this computer. For consistent pixels across edits, pin `--cpu swiftshader` or `--cpu mesa`. Drivers can differ slightly in shading. Without `--cpu`, Chromium chooses its usual renderer.
+- On Linux, install a trusted Mesa Vulkan driver with the system package manager or set `SCENE_KIT_LVP_ICD` to an absolute path to its lavapipe JSON manifest. Discovery also checks the user data directory under `.local/share/scene-kit/mesa/lvp.json` and the system Vulkan ICD directory. The kit never downloads drivers.
+- CPU exports default to `--capture auto`. Bare studio frames go directly from WebGL to FFmpeg as RGB. Mapped shots, attribution, captions and overlays use composited PNGs. A late overlay restarts that shot in composited mode. Use `--capture png` for custom page styling or the original screenshot path. Size, frame rate and encoder settings stay the same. Drafts keep JPEG capture.
+- Each worker keeps a browser and context between shots. The simulation starts on a fresh page for each take. Start with one worker on small machines.
+- For a locked studio set, set `staticScene: true` **on the shot** only if all geometry, light, materials and shader inputs stay still. Avoid actors, physics, wind and animated surfaces. Eligible frames reuse the scene colour and depth while still running post-processing and overlays. Changes to the view, lens or lighting preset can cause a redraw. Moving or reflective sets should leave this off.
+- `--incremental` stores encoded shots, simulation audio events and CPU selection in the film's private `out/.shot-cache/`. It remixes audio and assembles the final MP4 each time. Give each shot a unique literal ID in `export default { shots: [ ... ] }`. Changes to a shared helper, local asset, stage, render settings or another shot's rounded frame count invalidate affected entries. Generated shot lists can invalidate together.
+- Use incremental mode with deterministic, independent shots in a dedicated folder without symlinks. It hashes the folder except `out/` and Git metadata. Use `--refresh` after changes to external dependencies, system fonts, cross-shot logic or the rendering environment. This rechecks CPU selection and rebuilds selected entries. Delete `out/.shot-cache/` to reclaim space.
+
 ## Privacy and trust
 
 This repository is public. Work outside the checkout. Use a dedicated folder per film: the loopback server can serve files in that folder. Only run trusted film scripts (even `check` executes JavaScript) and trusted image commands (`SCENE_KIT_IMAGE` and `kit.json` can invoke a shell). Map searches and street renders can send locations to external services. Speech is off by default; approve the provider, script, voice and cost before enabling it. Read [AGENTS.md](AGENTS.md) before contributing.
